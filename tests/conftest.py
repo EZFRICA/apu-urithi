@@ -133,7 +133,13 @@ def counted(tmp_path):
 
     set_learner_memory(SqliteLearnerMemory(str(tmp_path / "notebook.sqlite3")))
     set_archive(KeptHere())
+    # The library too: in memory unless a test sets its own. Measured on 2026-10-24 and 2026-11-17:
+    # a guardian test left it as configured, read the live Neo4j of .env, and failed when it was paused.
+    from library import store as library_store
+
+    library_store.set_store(library_store.MemoryKnowledgeStore())
     yield
+    library_store.set_store(None)
     cache_l1.flush_all()
     lance_driver.reset_db()
     lance_driver.set_l3_store(None)

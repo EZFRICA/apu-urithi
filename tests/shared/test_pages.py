@@ -113,6 +113,10 @@ def test_a_library_out_of_reach_is_said_never_read_as_nothing_published():
     assert 'reply.unavailable === "library" ? this.t("libraryDown")' in teach_home
 
 
+def test_a_meter_out_of_reach_is_said_in_the_learners_language():
+    assert 'detail.unavailable === "meter" ? this.t("meterDown")' in LEARN_JS
+
+
 def test_an_expired_package_is_not_opened_and_a_new_version_replaces_the_kept_one():
     assert "new Date(pkg.manifest.valid_until) <= new Date()" in LEARN_JS
     opening = LEARN_JS[LEARN_JS.index("  async openPath(bodyId)"):][:1400]

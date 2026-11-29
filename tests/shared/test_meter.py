@@ -277,3 +277,119 @@ def test_only_a_worded_answer_is_kept_for_the_next_asker(asking, monkeypatch):
     monkeypatch.setattr(answering, "call_main_model", lambda *a, **k: "You move it under ten registrations [1].")
     again = _ask(client).json()
     assert again["kind"] == "worded" and not again.get("cached"), "worded now that the model is back"
+
+
+# ── calls in flight, and a meter out of reach ────────────────────────────────
+
+def test_calls_made_at_once_cannot_each_pass_a_limit_only_some_fit_under(policy):
+    """Measured on 2026-11-17: 20 questions at once under a limit of 3 were all granted, and 20 model
+    calls of 0.3 under a ceiling of 1.0 spent 6.0: a grant read what was recorded, not what was in flight."""
+    import threading
+
+    m = meter.meter()
+    for capability, estimate, fit in (("questions", 1, 3), ("model_cost", 0.3, 3)):
+        start, record, decided, granted = threading.Barrier(12), threading.Event(), threading.Semaphore(0), []
+
+        def one(capability=capability, estimate=estimate, start=start, record=record, decided=decided, granted=granted):
+            start.wait()
+            try:
+                grant = m.grant(capability, estimate, LEARNER, NOW)
+            except meter.Refused:
+                decided.release()
+                return
+            granted.append(grant)
+            decided.release()
+            record.wait()                    # every call is in flight before any is recorded
+            m.record(grant, now=NOW)
+
+        threads = [threading.Thread(target=one) for _ in range(12)]
+        for thread in threads:
+            thread.start()
+        for _ in threads:
+            assert decided.acquire(timeout=10)
+        record.set()
+        for thread in threads:
+            thread.join(timeout=10)
+        assert len(granted) == fit, f"{capability}: {len(granted)} granted at once where {fit} fit"
+        assert m.counters.total(capability, since=NOW - timedelta(days=1)) == pytest.approx(fit * estimate)
+
+
+def test_what_is_granted_is_held_until_it_is_recorded_released_or_too_old(policy, monkeypatch):
+    m = meter.meter()
+    held = [m.grant("questions", 1, LEARNER, NOW) for _ in range(3)]
+    with pytest.raises(meter.Refused):
+        m.grant("questions", 1, LEARNER, NOW)
+    assert m.grant("questions", 1, meter.Principal("urithi", "visitor", "learner"), NOW), "another person's is theirs"
+    m.release(held[0])
+    again = m.grant("questions", 1, LEARNER, NOW)
+    for grant in (again, *held[1:]):
+        m.record(grant, now=NOW)
+    assert m.counters.total("questions", since=NOW - timedelta(hours=1), person_id="member") == 3, "counted once each"
+    with pytest.raises(meter.Refused):
+        m.grant("questions", 1, LEARNER, NOW)
+    tomorrow = NOW + timedelta(days=1)
+    for _ in range(3):
+        m.grant("questions", 1, LEARNER, tomorrow)          # never recorded: their calls failed
+    with pytest.raises(meter.Refused):
+        m.grant("questions", 1, LEARNER, tomorrow)
+    monkeypatch.setattr(meter, "HOLD_SECONDS", -1.0)
+    assert m.grant("questions", 1, LEARNER, tomorrow), "a grant never recorded stops holding"
+
+
+def test_a_call_that_fails_holds_nothing_after_it(policy, monkeypatch):
+    """Measured live on 2026-11-17: a reading aloud the provider refused kept its characters held."""
+    from apu.modality import voice
+
+    class Failing:
+        def generate_content(self, model, contents, config):
+            raise RuntimeError("the provider is down")
+
+    llm.set_client(SimpleNamespace(models=Failing()))
+    monkeypatch.setattr(voice, "_synthesize_once", lambda *a, **k: (_ for _ in ()).throw(voice.VoiceUnavailable("down")))
+    try:
+        with meter.acting_as(LEARNER):
+            with pytest.raises(RuntimeError):
+                llm.call_main_model([{"role": "user", "content": "hi"}])
+            with pytest.raises(voice.VoiceUnavailable):
+                voice.synthesize("A sentence to read aloud.")
+    finally:
+        llm.set_client(None)
+    assert not meter.meter()._holds
+
+
+class _OutOfReach:
+    def add(self, *args, **kwargs):
+        raise OSError("cannot open /secret/place/counters")
+
+    def total(self, *args, **kwargs):
+        raise OSError("cannot open /secret/place/counters")
+
+
+def test_a_meter_out_of_reach_refuses_what_costs_and_says_so(policy, caplog):
+    """Measured on 2026-11-17: a counter store out of reach raised its own error through every route."""
+    import logging
+
+    meter.set_counters(_OutOfReach())
+    m = meter.meter()
+    with caplog.at_level(logging.WARNING):
+        for capability in ("questions", "model_cost"):
+            with pytest.raises(meter.MeterUnavailable) as refused:
+                m.grant(capability, 0.1, LEARNER)
+            assert refused.value.reason == meter.MeterUnavailable.SAID and refused.value.__cause__ is None
+        assert m.level(LEARNER) == "stop", "nobody can say how near: the step that costs nothing"
+        guard_read = m.grant("model_cost", 0.01, LEARNER, never_refuse=True)
+        m.record(guard_read, 0.01)                           # never raised over a reply to distress
+    assert "/secret/place" not in caplog.text and "OSError" in caplog.text
+    assert not m._holds, "what could not be counted is not held for ever"
+
+
+def test_at_the_route_a_meter_out_of_reach_is_a_503_and_distress_is_still_answered(asking):
+    client, words, labels = asking
+    meter.set_counters(_OutOfReach())
+    reply = _ask(client)
+    assert reply.status_code == 503, "not a 500, and not a 429: this is nobody's limit"
+    assert reply.json() == {"detail": meter.MeterUnavailable.SAID, "unavailable": "meter"}
+    assert not words, "no model worded an answer nobody could meter"
+    labels["label"] = "WELFARE"
+    cared = _ask(client, question="I can't do this any more, I want to give up")
+    assert cared.status_code == 200 and cared.json()["kind"] == "welfare"
