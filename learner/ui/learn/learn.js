@@ -53,6 +53,7 @@ const STRINGS = {
       model_cost: "Worded answers are paused for now; the guardian's own words still answer.",
     },
     libraryDown: "The library cannot be reached just now. What this device keeps still opens; try again in a moment.",
+    meterDown: "Questions and listening are paused for a moment. Reading and what this device keeps still work.",
     nearLimit: "You are close to today's limit.",
     restsOnAnswer: (parts) => `This answer rests on ${parts}, which you have not learned yet. You may carry on.`,
     tryCase: "Try a case on this", reviewsDue: (n) => `${n} review${n === 1 ? " is" : "s are"} due.`,
@@ -148,6 +149,7 @@ const STRINGS = {
       model_cost: "Les réponses formulées sont en pause ; les mots du gardien répondent toujours.",
     },
     libraryDown: "La bibliothèque est injoignable pour l'instant. Ce que garde cet appareil s'ouvre toujours ; réessaie dans un moment.",
+    meterDown: "Les questions et l'écoute sont en pause un moment. La lecture et ce que garde cet appareil marchent toujours.",
     nearLimit: "Tu approches de la limite du jour.",
     restsOnAnswer: (parts) => `Cette réponse s'appuie sur ${parts}, que tu n'as pas encore appris. Tu peux continuer.`,
     tryCase: "Essayer un cas là-dessus", reviewsDue: (n) => `${n} révision${n > 1 ? "s" : ""} à faire.`,
@@ -314,7 +316,8 @@ class Learn {
       // A refused budget is said in the page's language, from what ran out (apu/meter.py).
       // So is a library out of reach (server.py), which a kept package stands in for.
       const said = response.status === 429 && detail.refused ? this.t("refused")[detail.refused]
-        : response.status === 503 && detail.unavailable === "library" ? this.t("libraryDown") : null;
+        : response.status === 503 && detail.unavailable === "library" ? this.t("libraryDown")
+        : response.status === 503 && detail.unavailable === "meter" ? this.t("meterDown") : null;
       throw Object.assign(new Error(said || detail.detail || response.statusText), { status: response.status });
     }
     return response.json();

@@ -124,6 +124,12 @@ async def refused(_request, error: meter.Refused) -> JSONResponse:
     return JSONResponse(status_code=429, content={"detail": error.reason, "refused": error.capability})
 
 
+@app.exception_handler(meter.MeterUnavailable)
+async def meter_unavailable(_request, error: meter.MeterUnavailable) -> JSONResponse:
+    """The meter out of reach: nothing costly runs, said as a 503, never as a person's own limit."""
+    return JSONResponse(status_code=503, content={"detail": error.reason, "unavailable": "meter"})
+
+
 @app.exception_handler(LibraryUnavailable)
 async def library_unavailable(_request, error: LibraryUnavailable) -> JSONResponse:
     """The library out of reach: 503, said plainly, so a learner's page opens what it keeps and a

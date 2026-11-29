@@ -106,9 +106,11 @@ async def relay(ws: WebSocket, principal: meter.Principal, *, opener=None) -> No
         await ws.close()
         return
     try:
-        meter.meter().grant("transcribed_seconds", 1, principal)
+        meter.meter().release(meter.meter().grant("transcribed_seconds", 1, principal))
     except meter.Refused as refused:
-        await send({"type": "refused", "detail": refused.reason, "refused": refused.capability})
+        # A meter out of reach is not the person's limit: said by its own words, under no capability.
+        limit = None if isinstance(refused, meter.MeterUnavailable) else refused.capability
+        await send({"type": "refused", "detail": refused.reason, "refused": limit})
         await ws.close()
         return
 

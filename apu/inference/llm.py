@@ -144,8 +144,9 @@ def _complete(role: str, provider: str, model: str, messages: list[dict], **kwar
     # most it may write, recorded after from what the provider billed.
     sent = sum(len(m["content"]) for m in messages) // 4
     budget = meter().grant("model_cost", cost(role, sent, settings.max_output_tokens or 2000), never_refuse=always)
-    response = get_client(provider).models.generate_content(model=model, contents=contents,
-                                                            config=settings)
+    with meter().held(budget):
+        response = get_client(provider).models.generate_content(model=model, contents=contents,
+                                                                config=settings)
     used = usage_of(response, role, provider, model)
     meter().record(budget, cost(role, used.prompt_tokens, used.output_tokens))
     for listener in list(_listeners):
