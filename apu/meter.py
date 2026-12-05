@@ -21,11 +21,19 @@ reaches a costly call, and anything served from an offline package, which never 
 server. A refusal names the person's own limit, never another person's or organisation's usage.
 
 The counts themselves live in a store (exchange/counters.py, wired by server.py): this module
-holds the rules and no data.
+holds the rules and no data, besides what is granted and not yet recorded: a call in flight
+holds its estimate, so calls made at once cannot each pass a limit only one of them fits under.
+Measured on 2026-11-17: 20 questions at once under a limit of 3 were all granted. The holds are
+this process's; several processes need a counter that reserves (docs/decisions/0007).
+
+A store out of reach is said as such (MeterUnavailable, a Refused): costly calls are refused,
+a call never refused (the guard, which reads distress) still goes, and the level reads "stop".
 """
 
 import contextvars
 import json
+import threading
+import time
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -62,6 +70,17 @@ class Refused(PermissionError):
         super().__init__(reason)
         self.capability = capability
         self.reason = reason
+
+
+class MeterUnavailable(Refused):
+    """The counts cannot be read: no costly call runs on a budget nobody could check (fail closed,
+    and say so). Measured on 2026-11-17: a store out of reach raised its own error through every
+    route, the guard's reading of a message included."""
+
+    SAID = "The meter cannot be reached just now, so nothing costly runs. Reading and kept knowledge still work."
+
+    def __init__(self, capability: str):
+        super().__init__(capability, self.SAID)
 
 
 @dataclass(frozen=True)
@@ -179,13 +198,36 @@ WORDS = {
 }
 
 
+# A grant never recorded (its call failed) stops holding after this long: longer than any call lasts.
+HOLD_SECONDS = 600.0
+
+
 class Meter:
     def __init__(self, counters: Counters):
         self.counters = counters
+        self._lock = threading.RLock()
+        self._holds: dict[str, tuple[Grant, datetime, float]] = {}    # grant id: the grant, its day, when made
+
+    def _total(self, capability: str, *, since: datetime, organisation: str | None = None,
+               person_id: str | None = None) -> float:
+        """What was recorded, and what calls in flight hold, for the same people over the same time."""
+        try:
+            recorded = self.counters.total(capability, since=since, organisation=organisation, person_id=person_id)
+        except Exception as error:      # whatever the store is: its failure is the meter out of reach
+            logger.warning("The meter's counts cannot be read (%s).", type(error).__name__)
+            raise MeterUnavailable(capability) from None
+        expired = time.monotonic() - HOLD_SECONDS
+        for grant_id in [g for g, (_, _, made) in self._holds.items() if made < expired]:
+            del self._holds[grant_id]
+        held = sum(g.estimate for g, at, _ in self._holds.values()
+                   if g.capability == capability and at >= since
+                   and (organisation is None or g.principal.organisation == organisation)
+                   and (person_id is None or g.principal.person_id == person_id))
+        return recorded + held
 
     def _used(self, principal: Principal, capability: str, period: str, now: datetime, *, person: bool) -> float:
-        return self.counters.total(capability, since=_start(period, now), organisation=principal.organisation,
-                                   person_id=principal.person_id if person else None)
+        return self._total(capability, since=_start(period, now), organisation=principal.organisation,
+                           person_id=principal.person_id if person else None)
 
     def grant(self, capability: str, estimate: float = 1.0, principal: Principal | None = None,
               now: datetime | None = None, *, never_refuse: bool = False) -> Grant:
@@ -197,29 +239,49 @@ class Meter:
         principal = principal or acting()
         now = now or datetime.now(UTC)
         warning = ""
-        if never_refuse:
-            return Grant(str(uuid.uuid4()), principal, capability, estimate)
-        if capability == "model_cost":
-            warning = self._check_ceilings(principal, estimate, now)
-        elif principal.organisation != PLATFORM:
-            limits = quota(principal, capability)
-            if limits:
-                used = self._used(principal, capability, limits["period"], now, person=True)
-                stop, warn = limits["stop"], limits["warn"]
-                when = "today" if limits["period"] == "day" else "this month"
-                if stop is not None and used + estimate > stop:
-                    raise Refused(capability, f"You have reached your limit for {WORDS[capability]} {when}. "
-                                              f"It starts again {'tomorrow' if limits['period'] == 'day' else 'next month'}.")
-                if warn is not None and used + estimate > warn:
-                    warning = f"You are close to your limit for {WORDS[capability]} {when}."
-        return Grant(str(uuid.uuid4()), principal, capability, estimate, warning)
+        with self._lock:                # read, decide and hold as one: no other grant in between
+            if never_refuse:
+                return self._hold(Grant(str(uuid.uuid4()), principal, capability, estimate), now)
+            if capability == "model_cost":
+                warning = self._check_ceilings(principal, estimate, now)
+            elif principal.organisation != PLATFORM:
+                limits = quota(principal, capability)
+                if limits:
+                    used = self._used(principal, capability, limits["period"], now, person=True)
+                    stop, warn = limits["stop"], limits["warn"]
+                    when = "today" if limits["period"] == "day" else "this month"
+                    if stop is not None and used + estimate > stop:
+                        raise Refused(capability, f"You have reached your limit for {WORDS[capability]} {when}. "
+                                                  f"It starts again {'tomorrow' if limits['period'] == 'day' else 'next month'}.")
+                    if warn is not None and used + estimate > warn:
+                        warning = f"You are close to your limit for {WORDS[capability]} {when}."
+            return self._hold(Grant(str(uuid.uuid4()), principal, capability, estimate, warning), now)
+
+    def _hold(self, grant: Grant, now: datetime) -> Grant:
+        self._holds[grant.grant_id] = (grant, now, time.monotonic())
+        return grant
+
+    @contextmanager
+    def held(self, grant: Grant):
+        """Around the call a grant was given for: a call that fails holds nothing after it. Measured
+        live on 2026-11-17: a reading aloud the provider refused kept its characters held."""
+        try:
+            yield grant
+        except BaseException:
+            self.release(grant)
+            raise
+
+    def release(self, grant: Grant) -> None:
+        """A grant that will not be recorded (asked only to know whether one would be given)."""
+        with self._lock:
+            self._holds.pop(grant.grant_id, None)
 
     def _check_ceilings(self, principal: Principal, estimate: float, now: datetime) -> str:
         limits = ceilings(principal)
         if limits["request"] is not None and estimate > limits["request"]:
             raise Refused("model_cost", "This request would cost more than one request may.")
         if limits["platform_day"] is not None:
-            used = self.counters.total("model_cost", since=_start("day", now))
+            used = self._total("model_cost", since=_start("day", now))
             if used + estimate > limits["platform_day"]:
                 raise Refused("model_cost", "The service has reached its spending limit for today.")
         if principal.organisation == PLATFORM:
@@ -236,9 +298,19 @@ class Meter:
 
     def record(self, grant: Grant, actual: float | None = None, now: datetime | None = None) -> None:
         amount = grant.estimate if actual is None else actual
-        if amount:
-            p = grant.principal
-            self.counters.add(p.organisation, p.person_id, p.role, grant.capability, amount, now or datetime.now(UTC))
+        with self._lock:                # counted before it stops being held: never neither
+            try:
+                if amount:
+                    p = grant.principal
+                    self.counters.add(p.organisation, p.person_id, p.role, grant.capability, amount,
+                                      now or datetime.now(UTC))
+            except Exception as error:
+                # The call is done and its result is the person's: a count that cannot be written is
+                # said in the log, never raised over the answer (and never over a reply to distress).
+                logger.warning("The meter could not count %s of %s (%s).", amount, grant.capability,
+                               type(error).__name__)
+            finally:
+                self._holds.pop(grant.grant_id, None)
 
     def level(self, principal: Principal | None = None, now: datetime | None = None) -> str:
         """How near the model ceilings this principal is: "ok", "near" (past 80%), or "stop".
@@ -247,13 +319,18 @@ class Meter:
         now = now or datetime.now(UTC)
         limits = ceilings(principal)
         ratios = []
-        if limits["platform_day"]:
-            ratios.append(self.counters.total("model_cost", since=_start("day", now)) / limits["platform_day"])
-        if principal.organisation != PLATFORM:
-            if limits["organisation_month"]:
-                ratios.append(self._used(principal, "model_cost", "month", now, person=False) / limits["organisation_month"])
-            if limits["person_day"]:
-                ratios.append(self._used(principal, "model_cost", "day", now, person=True) / limits["person_day"])
+        try:
+            with self._lock:
+                if limits["platform_day"]:
+                    ratios.append(self._total("model_cost", since=_start("day", now)) / limits["platform_day"])
+                if principal.organisation != PLATFORM:
+                    if limits["organisation_month"]:
+                        ratios.append(self._used(principal, "model_cost", "month", now, person=False)
+                                      / limits["organisation_month"])
+                    if limits["person_day"]:
+                        ratios.append(self._used(principal, "model_cost", "day", now, person=True) / limits["person_day"])
+        except MeterUnavailable:
+            return "stop"               # nobody can say how near: the guardian's own words, which cost nothing
         worst = max(ratios, default=0.0)
         return "stop" if worst >= 1.0 else "near" if worst >= 0.8 else "ok"
 

@@ -146,6 +146,15 @@ def test_the_server_is_its_own_command_and_is_stopped_by_its_port():
             assert "apu.ui.live" not in path.read_text(encoding="utf-8"), path
 
 
+def test_no_test_reads_the_library_this_machine_is_configured_with(monkeypatch):
+    """Measured on 2026-10-24 and 2026-11-17: a guardian test read the live Neo4j named in .env, and
+    failed when the instance was paused. A live library is a test's own choice, behind its flag."""
+    from library import store
+
+    monkeypatch.setenv("NEO4J_URI", "neo4j://127.0.0.1:1")
+    assert isinstance(store.get_store(), store.MemoryKnowledgeStore)
+
+
 def test_everything_is_said_through_logging_never_print():
     """Asked by the owner on 2026-10-24: every line goes through apu/logger.py, with its time, level and
     module, to the console and the log file alike; scripts included. Read as code, not as text, in the

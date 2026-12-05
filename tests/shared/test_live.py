@@ -87,6 +87,28 @@ def test_a_spent_quota_is_refused_before_the_first_word(listening, tmp_path, mon
     assert not opened, "refused before opening the live transcription service"
 
 
+def test_a_meter_out_of_reach_is_said_as_such_never_as_the_persons_limit_and_holds_nothing(listening, tmp_path, monkeypatch):
+    opened = []
+    monkeypatch.setattr(live, "_open", fake_opener(opened=opened))
+    path = tmp_path / "policy.json"
+    path.write_text(json.dumps({"quotas": {"learner": {"transcribed_seconds": {"period": "day", "stop": 5}}}}))
+    monkeypatch.setattr(config, "POLICY_PATH", str(path))
+    with listening.websocket_connect("/api/learner/listen?person_id=member"):
+        pass
+    assert not meter.meter()._holds, "asking whether one may listen holds no second"
+
+    class OutOfReach:
+        def total(self, *args, **kwargs):
+            raise OSError("no counters")
+
+    meter.set_counters(OutOfReach())
+    with listening.websocket_connect("/api/learner/listen?person_id=member") as ws:
+        ws.send_bytes(b"\0\0" * 1600)
+        refused = json.loads(ws.receive_text())
+    assert refused == {"type": "refused", "detail": meter.MeterUnavailable.SAID, "refused": None}
+    assert not opened, "refused before opening the live transcription service"
+
+
 def test_without_a_live_service_the_page_is_told_to_send_the_recording(listening, monkeypatch):
     monkeypatch.setattr(config, "VOICE_STT_PROVIDER", "gemini")
     with listening.websocket_connect("/api/learner/listen?person_id=member") as ws:

@@ -307,7 +307,8 @@ def synthesize(text: str, voice: str | None = None, compressed: bool = False) ->
     spoken = spoken[: config.VOICE_MAX_SPOKEN_CHARS]
     # Metered in characters read aloud, the unit the provider bills (apu/meter.py).
     budget = meter().grant("speech_chars", len(spoken))
-    audio = _synthesize_once(spoken, voice, compressed)
+    with meter().held(budget):
+        audio = _synthesize_once(spoken, voice, compressed)
     meter().record(budget)
     if _sounds_truncated(spoken, audio):
         logger.warning("Spoken answer looks cut (%s); reading it again.", _audio_seconds(audio))
