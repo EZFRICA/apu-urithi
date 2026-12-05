@@ -604,6 +604,12 @@ MUTANTS = [
     # The meter (tests/shared/test_meter.py).
     ("no model call past a ceiling", "apu/inference/llm.py",
      "never_refuse=always)", "never_refuse=True)"),
+    ("a small cap still leaving a thinking model room to answer", "apu/inference/llm.py",
+     'settings["max_output_tokens"] = max(kwargs.pop("max_tokens"), config.MIN_OUTPUT_TOKENS)',
+     'settings["max_output_tokens"] = kwargs.pop("max_tokens")'),
+    ("a model thinking as long as configured", "apu/inference/llm.py",
+     "        settings.update(config.thinking(model))\n",
+     "        pass\n"),
     ("the cost recorded with the thinking billed", "apu/inference/llm.py",
      "    meter().record(budget, cost(role, used.prompt_tokens, used.output_tokens))",
      "    meter().record(budget, cost(role, used.prompt_tokens, 0))"),

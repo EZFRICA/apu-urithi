@@ -35,7 +35,7 @@ on audio from its own provider.
 | Model | Mean WER | Worst clip | Median |
 |---|---:|---:|---:|
 | `scribe_v1` | 6.7% | 14% | 1.02 s |
-| `scribe_v2` (in use) | 6.7% | 14% | 0.92 s |
+| `scribe_v2` | 6.7% | 14% | 0.92 s |
 
 A second set, ten French questions carrying twenty-two numbers, because for anything
 numeric the digits are the payload: **both keep 16 of 22, failing on the same three clips,
@@ -44,6 +44,12 @@ transcriber. The latency ordering also reversed between runs, which is the netwo
 
 **Nothing separates them.** Either will do, and saying otherwise would be inventing a
 result.
+
+`scribe_v3` (in use since 2026-12-05) and `scribe_v3_live` (the words heard as they are said)
+were measured on two read sentences, one English, one French, three runs each: the same words
+as `scribe_v2`, with numbers written in digits ("5,000", "5 000") where v2 wrote them out.
+Live, the first words came back after 0.8 s instead of 2.4 s. Details in
+[measured-gemini-4-and-scribe-v3.md](measured-gemini-4-and-scribe-v3.md).
 
 ## The pause, measured
 

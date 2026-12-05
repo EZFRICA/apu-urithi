@@ -25,7 +25,7 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Judgment: words a question, decides whether a rule applies to a case, reads a verdict,
 # compares a rule with its sources.
 MAIN_PROVIDER = os.environ.get("URITHI_PROVIDER", "gemini")
-MAIN_MODEL = os.environ.get("URITHI_MODEL", "gemini-3.8-flash")
+MAIN_MODEL = os.environ.get("URITHI_MODEL", "gemini-4-hydrogen")
 
 # Turns what the expert said into rules, in JSON.
 EXTRACTION_PROVIDER = os.environ.get("URITHI_EXTRACTION_PROVIDER", "gemini")
@@ -44,12 +44,36 @@ ANSWER_MODEL = os.environ.get("URITHI_ANSWER_MODEL", MAIN_MODEL)
 
 # Looks at an image: an illustration before it is shown, a picture a guardian deposits
 # (apu/modality/picture.py). Images do not go through the text router.
-VISION_MODEL = os.environ.get("URITHI_VISION_MODEL", "gemini-3.8-flash")
+VISION_MODEL = os.environ.get("URITHI_VISION_MODEL", "gemini-4-hydrogen")
 # Compares two frames of a class, every time the shared screen changes, while the guardian
 # waits for the question (guardian/engine/vision.py). Measured on the same real pair, three
 # times each: 12.3 s a pair (24.4 s at worst) with the vision model above, 0.9 s with this one,
 # which saw the change and named it more precisely, and saw nothing in a screen at rest.
+# Measured again on 2026-12-05 against Gemini 4: still the fastest, 1.4 s a pair against 2.1 s at
+# best (docs/measured-gemini-4-and-scribe-v3.md).
 CLASS_VISION_MODEL = os.environ.get("URITHI_CLASS_VISION_MODEL", "gemini-3.5-flash-lite")
+
+# The fewest output tokens any text call is given. A caller's cap sizes the answer; a model
+# that thinks spends from the same budget before its first word. Measured on 2026-12-05 with
+# gemini-4-hydrogen: a two-limit sentence came back cut at 400 tokens of 400, all of them
+# thinking, three times in three.
+# How long a model thinks before it answers, by model: URITHI_THINKING="gemini-4-hydrogen=low".
+# Measured on 2026-12-05, three calls each: gemini-4-hydrogen worded an answer in 5.4 s at its own
+# level and in 2.3 s at "low", every answer still checked against the parts.
+THINKING_LEVELS = dict(
+    pair.strip().split("=", 1)
+    for pair in os.environ.get("URITHI_THINKING", "gemini-4-hydrogen=low,gemini-4-neon=low").split(",")
+    if "=" in pair)
+
+
+def thinking(model: str) -> dict:
+    """The SDK settings for how long `model` thinks (THINKING_LEVELS above), as plain data the
+    caller passes on: {} leaves the model its own."""
+    level = THINKING_LEVELS.get(model)
+    return {"thinking_config": {"thinking_level": level}} if level else {}
+
+
+MIN_OUTPUT_TOKENS = int(os.environ.get("URITHI_MIN_OUTPUT_TOKENS", "2000"))
 
 # Draws an illustration from a unit's words, as a memory aid (apu/modality/picture.py). The
 # vision model then checks the drawing holds no writing, which is refused.
@@ -85,7 +109,9 @@ WARM_UP = os.environ.get("URITHI_WARM_UP", "1") != "0"
 VOICE_TTS_PROVIDER = os.environ.get("URITHI_TTS_PROVIDER", "elevenlabs")
 VOICE_TTS_MODEL = os.environ.get("URITHI_TTS_MODEL", "eleven_v4_turbo")
 VOICE_STT_PROVIDER = os.environ.get("URITHI_STT_PROVIDER", "elevenlabs")
-VOICE_STT_MODEL = os.environ.get("URITHI_STT_MODEL", "scribe_v2")
+VOICE_STT_MODEL = os.environ.get("URITHI_STT_MODEL", "scribe_v3")
+# Hears words as they are said, while Space is held (apu/modality/live.py).
+VOICE_LIVE_STT_MODEL = os.environ.get("URITHI_LIVE_STT_MODEL", "scribe_v3_live")
 
 ELEVENLABS_API_KEY_ENV = "ELEVENLABS_API_KEY"
 ELEVENLABS_URL = "https://api.elevenlabs.io/v1"
@@ -93,7 +119,7 @@ ELEVENLABS_URL = "https://api.elevenlabs.io/v1"
 ELEVENLABS_VOICE_ID = os.environ.get("ELEVENLABS_VOICE_ID", "EXAVITQu4vr4xnSDxMaL")
 
 GEMINI_API_KEY_ENV = "GEMINI_API_KEY"
-GEMINI_TRANSCRIBE_MODEL = os.environ.get("GEMINI_TRANSCRIBE_MODEL", "gemini-3.8-flash")
+GEMINI_TRANSCRIBE_MODEL = os.environ.get("GEMINI_TRANSCRIBE_MODEL", "gemini-4-hydrogen")
 GEMINI_TTS_MODEL = os.environ.get("GEMINI_TTS_MODEL", "gemini-3.8-flash-lite-tts")
 GEMINI_TTS_VOICE = os.environ.get("GEMINI_TTS_VOICE", "Kore")
 
