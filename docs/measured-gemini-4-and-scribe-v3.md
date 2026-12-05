@@ -67,3 +67,12 @@ twice what 3.8 Flash cost per token, with less thinking billed at "low". The que
 models are priced under the main role, so they are counted above what they cost, never below.
 `scribe_v3_live` shows the first words three times sooner. The transcription model set in
 `.env` is a transcription model and was not changed.
+
+## The second voice after the upgrade to google-genai 3
+
+With the first voice's credits spent (0 of 10,000), speech fell back to Gemini as designed, and
+Gemini answered 400, "Unknown name speechConfig": google-genai 3 calls the API's "v1" by default,
+which has no voice settings. With google-genai 2.33 the same call read 4.0 s of audio in 2.7 s.
+Every Gemini client now calls `GEMINI_API_VERSION` ("v1beta"), held by a test and its mutant.
+After it, live, three runs in each language: spoken in 2.1 to 3.1 s, heard back in 1.3 to 2.0 s,
+the same words, the amount written "€5,000" and "5000 €"; every model role 21 in 21 right.

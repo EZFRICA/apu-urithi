@@ -78,7 +78,7 @@ def get_client(provider: str):
             genai,  # imported here: the server starts without it being used
         )
 
-        _clients[provider] = genai.Client(api_key=api_key)
+        _clients[provider] = genai.Client(api_key=api_key, http_options={"api_version": config.GEMINI_API_VERSION})
     return _clients[provider]
 
 

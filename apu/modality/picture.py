@@ -57,7 +57,7 @@ def get_client():
             raise PictureUnavailable(f"{config.GEMINI_API_KEY_ENV} is not set, so pictures are unavailable.")
         from google import genai  # imported here: the SDK is only needed for pictures
 
-        _client = genai.Client(api_key=api_key)
+        _client = genai.Client(api_key=api_key, http_options={"api_version": config.GEMINI_API_VERSION})
     return _client
 
 

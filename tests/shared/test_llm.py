@@ -135,3 +135,23 @@ def test_a_model_thinks_as_long_as_configured_and_no_longer(fake, monkeypatch):
     first, second = (c["config"].thinking_config for c in fake.calls)
     assert first is not None and str(first.thinking_level).lower().endswith("low")
     assert second is None, "a model not configured keeps its own thinking"
+
+
+def test_every_gemini_client_calls_the_api_version_set_here(monkeypatch):
+    """Measured on 2026-12-05: google-genai 3 calls "v1" by default, which refused the Gemini voice
+    ("Unknown name speechConfig", 400), so the fallback when the first voice's credits ran out was
+    silence. "v1beta" read 4.0 s of audio in 2.7 s."""
+    from google import genai
+
+    from apu.modality import picture, voice
+
+    made = []
+    monkeypatch.setattr(genai, "Client", lambda **kwargs: made.append(kwargs) or object())
+    monkeypatch.setenv(config.GEMINI_API_KEY_ENV, "test")
+    llm.set_client(None)
+    monkeypatch.setattr(picture, "_client", None)
+    monkeypatch.setattr(voice, "_client", None)
+    llm.get_client("gemini"), picture.get_client(), voice.get_client()
+    assert config.GEMINI_API_VERSION == "v1beta"
+    assert [m["http_options"]["api_version"] for m in made] == ["v1beta"] * 3
+    llm.set_client(None)

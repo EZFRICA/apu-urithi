@@ -140,6 +140,20 @@ def _ranked_by_words(query: str, lang: str, texts: list[dict]) -> list[str]:
     return [t["id"] for t, s in sorted(zip(same, scores), key=lambda ts: -ts[1]) if s > 0]
 
 
+def _trusted(uri: str) -> tuple[str, dict]:
+    """The address and the trust it is reached with. An encrypted scheme ("+s") is checked against
+    certifi's authorities, not the interpreter's own list. Measured on 2026-12-05: a new Aura
+    instance's certificate, issued by SSL.com, was refused by the interpreter's list
+    (SSLCertVerificationError, so ServiceUnavailable), and accepted against certifi's in 2.1 s."""
+    scheme, sep, rest = uri.partition("://")
+    if not sep or not scheme.endswith("+s"):
+        return uri, {}
+    import certifi
+    from neo4j import TrustCustomCAs
+
+    return f"{scheme[:-2]}://{rest}", {"encrypted": True, "trusted_certificates": TrustCustomCAs(certifi.where())}
+
+
 class Neo4jKnowledgeStore:
     """[B] in Neo4j: a graph, with a vector index that filters as it searches."""
 
@@ -154,8 +168,9 @@ class Neo4jKnowledgeStore:
         # Aura closes a connection that has been idle a while; measured, the next query on it
         # failed with "connection reset by peer". A connection idle longer than this is checked
         # before use, and every query below runs in a managed transaction, which is retried.
-        self.driver = GraphDatabase.driver(uri, auth=(user, password), liveness_check_timeout=30,
-                                           max_connection_lifetime=1800)
+        address, trust = _trusted(uri)
+        self.driver = GraphDatabase.driver(address, auth=(user, password), liveness_check_timeout=30,
+                                           max_connection_lifetime=1800, **trust)
         self.database = database or None
         self._schema_ready = False
 
