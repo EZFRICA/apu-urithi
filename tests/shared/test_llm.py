@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from apu import config
 from apu.inference import llm
 
 
@@ -37,12 +38,20 @@ def test_the_chat_shape_becomes_a_system_instruction_and_turns(fake):
     llm.call_main_model([{"role": "system", "content": "Be brief."},
                          {"role": "user", "content": "a or an?"},
                          {"role": "assistant", "content": "an"},
-                         {"role": "user", "content": "hour?"}], temperature=0.2, max_tokens=500)
+                         {"role": "user", "content": "hour?"}], temperature=0.2, max_tokens=3000)
     [call] = fake.calls
     assert call["config"].system_instruction == "Be brief."
     assert [c.role for c in call["contents"]] == ["user", "model", "user"]
     assert call["contents"][1].parts[0].text == "an"
-    assert call["config"].temperature == 0.2 and call["config"].max_output_tokens == 500
+    assert call["config"].temperature == 0.2 and call["config"].max_output_tokens == 3000
+
+
+@pytest.mark.parametrize("asked", [80, 400])
+def test_a_small_cap_still_leaves_a_thinking_model_room_to_answer(fake, asked):
+    """Measured on 2026-12-05: gemini-4-hydrogen read a two-limit sentence under a cap of 400
+    and came back cut at 400 tokens of 400, all of them thinking, three times in three."""
+    llm.call_extraction_model([{"role": "user", "content": "x"}], max_tokens=asked)
+    assert fake.calls[0]["config"].max_output_tokens == config.MIN_OUTPUT_TOKENS >= 2000
 
 
 def test_json_is_asked_for_in_the_sdks_own_terms(fake):
@@ -115,3 +124,34 @@ def test_an_answer_well_within_its_budget_is_returned():
 def test_how_much_the_model_thinks_is_asked_in_the_sdks_own_terms(fake):
     llm.call_main_model([{"role": "user", "content": "x"}], thinking="low")
     assert fake.calls[0]["config"].thinking_config.thinking_level.lower() == "low"
+
+
+def test_a_model_thinks_as_long_as_configured_and_no_longer(fake, monkeypatch):
+    """Measured on 2026-12-05, three calls each: gemini-4-hydrogen worded an answer in 5.4 s at
+    its own level and in 2.3 s at "low", every answer still checked against the parts."""
+    monkeypatch.setattr(config, "THINKING_LEVELS", {"slow-model": "low"})
+    llm.call_main_model([{"role": "user", "content": "x"}], model="slow-model")
+    llm.call_main_model([{"role": "user", "content": "x"}], model="other-model")
+    first, second = (c["config"].thinking_config for c in fake.calls)
+    assert first is not None and str(first.thinking_level).lower().endswith("low")
+    assert second is None, "a model not configured keeps its own thinking"
+
+
+def test_every_gemini_client_calls_the_api_version_set_here(monkeypatch):
+    """Measured on 2026-12-05: google-genai 3 calls "v1" by default, which refused the Gemini voice
+    ("Unknown name speechConfig", 400), so the fallback when the first voice's credits ran out was
+    silence. "v1beta" read 4.0 s of audio in 2.7 s."""
+    from google import genai
+
+    from apu.modality import picture, voice
+
+    made = []
+    monkeypatch.setattr(genai, "Client", lambda **kwargs: made.append(kwargs) or object())
+    monkeypatch.setenv(config.GEMINI_API_KEY_ENV, "test")
+    llm.set_client(None)
+    monkeypatch.setattr(picture, "_client", None)
+    monkeypatch.setattr(voice, "_client", None)
+    llm.get_client("gemini"), picture.get_client(), voice.get_client()
+    assert config.GEMINI_API_VERSION == "v1beta"
+    assert [m["http_options"]["api_version"] for m in made] == ["v1beta"] * 3
+    llm.set_client(None)

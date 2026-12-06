@@ -78,7 +78,7 @@ def get_client(provider: str):
             genai,  # imported here: the server starts without it being used
         )
 
-        _clients[provider] = genai.Client(api_key=api_key)
+        _clients[provider] = genai.Client(api_key=api_key, http_options={"api_version": config.GEMINI_API_VERSION})
     return _clients[provider]
 
 
@@ -101,7 +101,7 @@ def remove_usage_listener(listener: Callable[[Usage], None]) -> None:
         _listeners.remove(listener)
 
 
-def _request(messages: list[dict], kwargs: dict):
+def _request(messages: list[dict], kwargs: dict, model: str = ""):
     """The chat shape the callers use, as the SDK's: system instruction, contents, config."""
     from google.genai import types
 
@@ -113,9 +113,11 @@ def _request(messages: list[dict], kwargs: dict):
     if "temperature" in kwargs:
         settings["temperature"] = kwargs.pop("temperature")
     if "max_tokens" in kwargs:
-        settings["max_output_tokens"] = kwargs.pop("max_tokens")
+        settings["max_output_tokens"] = max(kwargs.pop("max_tokens"), config.MIN_OUTPUT_TOKENS)
     if "thinking" in kwargs:
         settings["thinking_config"] = types.ThinkingConfig(thinking_level=kwargs.pop("thinking"))
+    else:
+        settings.update(config.thinking(model))
     if (kwargs.pop("response_format", None) or {}).get("type") == "json_object":
         settings["response_mime_type"] = "application/json"
     if kwargs:
@@ -139,7 +141,7 @@ def usage_of(response, role: str, provider: str, model: str) -> Usage:
 def _complete(role: str, provider: str, model: str, messages: list[dict], **kwargs) -> str:
     model = kwargs.pop("model", model)
     always = kwargs.pop("always", False)
-    contents, settings = _request(messages, dict(kwargs))
+    contents, settings = _request(messages, dict(kwargs), model)
     # No call without a budget (apu/meter.py): estimated before from the words sent and the
     # most it may write, recorded after from what the provider billed.
     sent = sum(len(m["content"]) for m in messages) // 4

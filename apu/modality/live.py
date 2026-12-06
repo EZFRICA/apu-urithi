@@ -1,9 +1,8 @@
 """Words heard as they are said: the teleprompter's ear.
 
 The page streams the microphone as 16 kHz, 16-bit PCM over a websocket while the person holds
-Space; this relays it to ElevenLabs realtime transcription (`scribe_v2_realtime`, as measured
-in the school tutor's live lab) and sends each partial transcript back at once, so the person
-sees their words appear as they speak them and can tell at once when one was heard wrong. When
+Space; this relays it to ElevenLabs realtime transcription (`config.VOICE_LIVE_STT_MODEL`)
+and sends each partial transcript back at once, so the person sees their words appear as they speak them and can tell at once when one was heard wrong. When
 they let go, the page sends {"type": "end"}; the committed text comes back as the final words,
 and the page sends those through the side's ordinary route: the guard, the meter and the
 answer stay where they are, and nothing here decides anything.
@@ -64,7 +63,7 @@ async def _open(send, loop, said: _Utterance):
 
     client = ElevenLabs(api_key=os.environ.get(config.ELEVENLABS_API_KEY_ENV, ""))
     connection = await client.speech_to_text.realtime.connect({
-        "model_id": "scribe_v2_realtime", "audio_format": AudioFormat.PCM_16000,
+        "model_id": config.VOICE_LIVE_STT_MODEL, "audio_format": AudioFormat.PCM_16000,
         "sample_rate": 16000, "commit_strategy": CommitStrategy.MANUAL,
     })
 

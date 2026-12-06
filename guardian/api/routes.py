@@ -1140,7 +1140,7 @@ def _ask_which_proposal(language: str, proposals: list[dict]) -> str:
             when = p.get("when") or (p.get("rules") or [{}])[0].get("when", "")
             then = p.get("then") or (p.get("rules") or [{}])[0].get("then", "")
             label = (
-                f"la règle (quand {when}, {then})"
+                f"la règle (quand {when}, tu {then})"
                 if language == "fr"
                 else f"the rule (when {when}, {then})"
             )
@@ -1291,12 +1291,8 @@ def save_proposal(body: SaveBody) -> dict:
         else:
             raise HTTPException(status_code=404, detail="Nothing pending to save.")
 
-    if proposal.get("kind") == "rule" and body.reason is not None and body.reason.strip():
-        proposal = _reworded(work_map, proposal, body.reason.strip())
-    elif body.reason is not None and body.reason.strip():
-        proposal["reason"] = body.reason.strip()
-        if body.title is None:
-            proposal["title"] = absorb.title_for(proposal["reason"], "", limit=140)
+    if body.reason is not None and body.reason.strip():
+        proposal = _in_new_words(work_map, proposal, body.reason.strip(), title_given=body.title is not None)
     if body.title is not None and body.title.strip() and proposal.get("kind") != "rule":
         proposal["title"] = body.title.strip()
 
@@ -1410,7 +1406,7 @@ def save_proposal(body: SaveBody) -> dict:
     saved_kind = "rule" if is_rule_only else "step"
     if saved_kind == "rule" and rails:
         msg = (
-            f"Règle enregistrée : quand {rails[0].when}, {rails[0].then}."
+            f"Règle enregistrée : quand {rails[0].when}, tu {rails[0].then}."
             if work_map.language == "fr"
             else f"Saved as rule: when {rails[0].when}, {rails[0].then}."
         )
@@ -1541,6 +1537,32 @@ class ProposalChangeBody(BaseModel):
     reason: str | None = None
 
 
+def _in_new_words(work_map, proposal: dict, reason: str, title_given: bool) -> dict:
+    """
+    A pending proposal in the guardian's changed words: everything read from the old words is
+    read again from the new ones. Measured on 2026-12-06: a debrief answer changed from "yes"
+    to "no" kept the "yes" it was read as, and its title became "No, I was wrong", losing the
+    case it answers.
+    """
+    if proposal.get("kind") == "rule":
+        return _reworded(work_map, proposal, reason)
+    proposal = dict(proposal)
+    old = proposal.get("reason") or ""
+    proposal["reason"] = reason
+    # A title drawn from the old words is drawn again; one that is not (a question, a source) stays.
+    if not title_given and (not proposal.get("title") or probe._said_in(proposal["title"], old)):
+        proposal["title"] = absorb.title_for(reason, "", limit=140)
+    if proposal.get("kind") == "case" and proposal.get("ruling"):
+        asked = proposal["ruling"]
+        case = {k: v for k, v in (asked.get("case") or {}).items() if k not in ("first", "other")}
+        again = probe.rule_on(probe.Probe(
+            probe_id="", kind=asked["kind"], guardrail_id=asked["guardrail_id"], question=asked["question"],
+            case=case, built_by="", action=proposal.get("action", ""),
+            other_guardrail_id=(asked.get("case") or {}).get("other", "")), reason, by=asked.get("by") or "")
+        proposal["ruling"] = {**asked, "said": again.said, "applies": again.applies, "case": again.case}
+    return proposal
+
+
 @router.post("/proposal/change")
 def change_proposal(body: ProposalChangeBody) -> dict:
     """Decision 0016: adjust a pending proposal's wording in working memory before saving."""
@@ -1552,12 +1574,8 @@ def change_proposal(body: ProposalChangeBody) -> dict:
     if block is None:
         raise HTTPException(status_code=404, detail="No such proposal.")
     proposal = dict(block["content"])
-    if proposal.get("kind") == "rule" and body.reason is not None and body.reason.strip():
-        proposal = _reworded(work_map, proposal, body.reason.strip())
-    elif body.reason is not None and body.reason.strip():
-        proposal["reason"] = body.reason.strip()
-        if body.title is None:
-            proposal["title"] = absorb.title_for(proposal["reason"], "", limit=140)
+    if body.reason is not None and body.reason.strip():
+        proposal = _in_new_words(work_map, proposal, body.reason.strip(), title_given=body.title is not None)
     if body.title is not None and body.title.strip() and proposal.get("kind") != "rule":
         proposal["title"] = body.title.strip()
     proposal["edited"] = True
@@ -1892,6 +1910,7 @@ def rule(body: RuleBody) -> dict:
         "proposal_id": pid,
         "kind": "case",
         "origin": "debrief",
+        "action": current.action,
         "title": current.question,
         "reason": ruling.said,
         "ruling": ruling_dict,

@@ -108,6 +108,9 @@ def find_guardrails(said: str, at: float, language: str = "en",
         # invented conditions ("really dry", "not really dry"), and "save this" asked which.
         if any(r.then.lower() == then.lower() for r in rails):
             continue
+        if not _grounded(then, said):
+            logger.info("Skipping a limit whose action was never said: %r", then[:80])
+            continue
         try:
             rails.append(Guardrail(
                 guardrail_id=str(uuid.uuid4()),
@@ -136,6 +139,30 @@ _CONDITION_RE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 _SUBJECT_RE = re.compile(r"^(?:we|i|you|they|on|nous|je|tu|vous)\s+", re.IGNORECASE)
+
+
+# Words a model adds to any action, which say nothing of what the guardian said to do.
+_GENERIC = {"stop", "check", "first", "before", "after", "then", "them", "that", "this", "with", "from",
+            "into", "when", "your", "their", "make", "sure", "always", "arrête", "vérifie", "avant",
+            "après", "puis", "dans", "avec", "pour"}
+
+
+def _stems(text: str) -> set[str]:
+    return {w[:5] for w in re.findall(r"[^\W\d_]{4,}", text.lower()) if w not in _GENERIC}
+
+
+def _grounded(then: str, said: str) -> bool:
+    """
+    An action is the guardian's only if some word of it was said. Measured in the real-condition
+    test of 2026-12-05: "I check that the VAT number matches the supplier file" came back as
+    "when the VAT number does not match, stop and investigate the discrepancy", an action nobody
+    gave. Words are compared by their first five letters, so "ask" and "asks", "demande" and
+    "demandes" are the same word; a number or a name kept in the action counts as said.
+    """
+    words = _stems(then)
+    if not words:
+        return True
+    return bool(words & _stems(said)) or bool(_keep_words(then) & _keep_words(said) - {"not", "no", "pas"})
 
 
 def _keep_words(text: str) -> set[str]:

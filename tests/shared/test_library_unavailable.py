@@ -58,6 +58,7 @@ def test_a_library_out_of_reach_is_said_by_its_kind_never_by_its_address(kind, a
     library = store.Neo4jKnowledgeStore.__new__(store.Neo4jKnowledgeStore)
     library.driver, library.database, library._schema_ready = _Driver(kind(f"Couldn't connect to {ADDRESS}"), at), None, False
     for read in (lambda: library.bodies_for("urithi", ["public"]), lambda: library.version_of("urithi", "b1"),
+                 lambda: library.versions_of("urithi", ["b1"]),
                  lambda: library.withdraw("urithi", "b1"), library.ensure_schema):
         with caplog.at_level(logging.WARNING), pytest.raises(LibraryUnavailable) as raised:
             read()
@@ -112,3 +113,15 @@ def test_the_guardian_keeps_the_maps_being_taught_and_publishing_waits(down):
     published = down.post("/api/guardian/publish", json={"map_id": "m1", "person_id": "sabine"})
     assert published.status_code == 503 and published.json()["unavailable"] == "library"
     assert asdict(get_maps().load("m1")) == before, "nothing was changed by a publication that did not happen"
+
+
+def test_an_encrypted_library_is_checked_against_certifi_not_the_interpreters_list():
+    """Measured on 2026-12-05: a new Aura instance's certificate, issued by SSL.com, was refused by
+    the interpreter's own list (SSLCertVerificationError, said as ServiceUnavailable), and accepted
+    against certifi's in 2.1 s."""
+    import certifi
+
+    address, trust = store._trusted("neo4j+s://instance.databases.neo4j.io")
+    assert address == "neo4j://instance.databases.neo4j.io" and trust["encrypted"] is True
+    assert certifi.where() in repr(trust["trusted_certificates"].certs)
+    assert store._trusted("neo4j://localhost:7687") == ("neo4j://localhost:7687", {}), "a plain one stays plain"

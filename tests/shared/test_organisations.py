@@ -141,7 +141,7 @@ def test_no_store_method_reads_without_an_organisation():
     import inspect
 
     for cls in (store.MemoryKnowledgeStore, store.Neo4jKnowledgeStore):
-        for name in ("bodies_for", "search", "body_units", "version_of", "withdraw"):
+        for name in ("bodies_for", "search", "body_units", "version_of", "versions_of", "withdraw"):
             first = list(inspect.signature(getattr(cls, name)).parameters)[1]
             assert first == "organisation", f"{cls.__name__}.{name} takes {first!r} first"
     assert isinstance(Publication(body=Body("b", "n", "g", 1, "now")).body.organisation, str)
@@ -152,7 +152,7 @@ def test_every_neo4j_query_filters_on_the_organisation():
     and the vector search filters on it inside the index, before any ranking."""
     import inspect
 
-    for name in ("bodies_for", "search", "body_units", "version_of", "withdraw", "_replace"):
+    for name in ("bodies_for", "search", "body_units", "version_of", "versions_of", "withdraw", "_replace"):
         source = inspect.getsource(getattr(store.Neo4jKnowledgeStore, name))
         assert "$org" in source, name
     search = inspect.getsource(store.Neo4jKnowledgeStore.search)

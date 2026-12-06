@@ -57,7 +57,7 @@ def get_client():
             raise PictureUnavailable(f"{config.GEMINI_API_KEY_ENV} is not set, so pictures are unavailable.")
         from google import genai  # imported here: the SDK is only needed for pictures
 
-        _client = genai.Client(api_key=api_key)
+        _client = genai.Client(api_key=api_key, http_options={"api_version": config.GEMINI_API_VERSION})
     return _client
 
 
@@ -94,7 +94,8 @@ def has_writing(picture: Picture) -> bool:
         response = get_client().models.generate_content(
             model=config.VISION_MODEL,
             contents=[types.Part.from_bytes(data=picture.data, mime_type=picture.mime_type), WORDS_PROMPT],
-            config=types.GenerateContentConfig(temperature=0.0, max_output_tokens=2000))
+            config=types.GenerateContentConfig(temperature=0.0, max_output_tokens=2000,
+                                               **config.thinking(config.VISION_MODEL)))
     except PictureUnavailable:
         raise
     except Exception as error:
@@ -161,7 +162,8 @@ def describe(data: bytes, mime_type: str, *, model: str | None = None, focus: st
             model=model,
             contents=[types.Part.from_bytes(data=data, mime_type=mime_type),
                       FOCUS_PROMPT.format(focus=focus[:600]) if focus.strip() else DESCRIBE_PROMPT],
-            config=types.GenerateContentConfig(temperature=0.0, max_output_tokens=2000))
+            config=types.GenerateContentConfig(temperature=0.0, max_output_tokens=2000,
+                                               **config.thinking(model)))
     except Exception as error:
         raise PictureUnavailable(f"The image could not be described: {error}") from error
     used = usage_of(response, "vision", "gemini", model)

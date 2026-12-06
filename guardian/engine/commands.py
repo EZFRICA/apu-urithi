@@ -501,7 +501,7 @@ def answer_pupil_question(
         if p.get("kind") == "rule" and p.get("when") and p.get("then"):
             quote_p = str(p.get("quote") or p.get("reason") or "").strip()
             line_p = (
-                f"Règle (quand {p['when']}, {p['then']}) : {quote_p}"
+                f"Règle (quand {p['when']}, tu {p['then']}) : {quote_p}"
                 if french
                 else f"Rule (when {p['when']}, {p['then']}): {quote_p}"
             )

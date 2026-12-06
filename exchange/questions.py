@@ -40,6 +40,11 @@ def _connect(path: str) -> sqlite3.Connection:
     return connection
 
 
+def _same(question: str) -> str:
+    """A question as asked, whatever its case, spacing or closing mark."""
+    return " ".join(question.lower().split()).rstrip(" ?!.")
+
+
 def _org(organisation: str) -> str:
     if not organisation or not str(organisation).strip():
         raise ValueError("No organisation: the question box is never read across organisations.")
@@ -61,11 +66,20 @@ class Questions:
         return ticket
 
     def open_questions(self, organisation: str, body_id: str) -> list[dict]:
+        """
+        One entry per question, however many times it was asked. Measured on 2026-12-06: a visitor
+        asked the same question three times, and the guardian's inbox showed it three times.
+        """
         with _connect(self.path) as db:
             rows = db.execute("SELECT id, question, language, asked_at FROM open_questions "
                               "WHERE organisation=? AND body_id=? AND status='open' ORDER BY id",
                               (_org(organisation), body_id)).fetchall()
-        return [{"id": r[0], "question": r[1], "language": r[2], "asked_at": r[3]} for r in rows]
+        found: dict[str, dict] = {}
+        for r in rows:
+            entry = found.setdefault(_same(r[1]), {"id": r[0], "question": r[1], "language": r[2],
+                                                   "asked_at": r[3], "asked": 0})
+            entry["asked"] += 1
+        return list(found.values())
 
     def body_of_question(self, organisation: str, question_id: int) -> str | None:
         with _connect(self.path) as db:
@@ -79,8 +93,16 @@ class Questions:
         if status not in STATUSES[1:]:
             raise ValueError("A question is closed as answered or declined.")
         with _connect(self.path) as db:
-            db.execute("UPDATE open_questions SET status=?, version=? WHERE organisation=? AND id=? AND status='open'",
-                       (status, version, _org(organisation), question_id))
+            row = db.execute("SELECT body_id, question FROM open_questions WHERE organisation=? AND id=?",
+                             (_org(organisation), question_id)).fetchone()
+            if row is None:
+                return
+            # The same question asked again is closed with it: each asker's ticket says so.
+            same = [r[0] for r in db.execute("SELECT id, question FROM open_questions WHERE organisation=? "
+                                             "AND body_id=? AND status='open'", (_org(organisation), row[0]))
+                    if _same(r[1]) == _same(row[1])]
+            db.executemany("UPDATE open_questions SET status=?, version=? WHERE organisation=? AND id=? "
+                           "AND status='open'", [(status, version, _org(organisation), i) for i in same])
 
     def tickets(self, tickets: list[str]) -> list[dict]:
         """Where each question stands, for whoever holds its ticket. Unknown tickets are left out."""

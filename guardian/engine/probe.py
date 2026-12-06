@@ -128,6 +128,9 @@ def _collision(first: Guardrail, second: Guardrail, language: str = "en") -> Pro
         if found:
             case["amount_eur"] = found.value * (1.5 if found.above else 0.5)
     case["both_true"] = [first.when, second.when]
+    # What each rule has them do: an answer names the actions ("the controller first"), and
+    # read against the conditions alone it was "unclear" 3 times in 3 (2026-12-06).
+    case["both_do"] = [first.then, second.then]
     return Probe(
         probe_id=str(uuid.uuid4()), kind="collision", guardrail_id=first.guardrail_id,
         other_guardrail_id=second.guardrail_id,
@@ -285,6 +288,10 @@ ORDER_SYSTEM = (
 )
 
 
+def _rule_line(when: str, then: str) -> str:
+    return f"{when}, then {then}" if then else when
+
+
 def _first_of(probe: Probe, said: str, first_when: str, second_when: str) -> str:
     """Which rule they said comes first, as a guardrail id, or "" when they did not say."""
     try:
@@ -305,8 +312,9 @@ def rule_on(probe: Probe, said: str, by: str) -> Ruling:
     case = dict(probe.case)
     if probe.kind == "collision":
         whens = case.get("both_true", ["", ""])
+        does = case.get("both_do") or ["", ""]
         # Which rule goes first, so the tutor can say them in the order the expert works.
-        case["first"] = _first_of(probe, said, whens[0], whens[1])
+        case["first"] = _first_of(probe, said, *(_rule_line(w, d) for w, d in zip(whens, does)))
         case["other"] = probe.other_guardrail_id
     return Ruling(
         ruling_id=str(uuid.uuid4()), guardrail_id=probe.guardrail_id, kind=probe.kind,

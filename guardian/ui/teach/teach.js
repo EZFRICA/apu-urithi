@@ -84,6 +84,7 @@ const STRINGS = {
     casesLeft: (n) => `${n} case${n === 1 ? "" : "s"} still to test, kept from last time.`,
     moveUp: (t) => `Move up: ${t}`, moveDown: (t) => `Move down: ${t}`,
     sectionLabel: (t) => `Section of: ${t}`, sectionPlaceholder: "Section",
+    changeLabel: (t) => `Your words for: ${t}`,
     withdraw: "Withdraw from the library", withdrawSure: "Withdraw it? Press again",
     deleteIt: "Delete", deleteSure: "Delete it for good? Press again",
     deleted: (task) => `Deleted: ${task}. Nothing of it is kept, and learners no longer see it.`,
@@ -185,6 +186,7 @@ const STRINGS = {
     casesLeft: (n) => `${n} cas encore à tester, gardé${n > 1 ? "s" : ""} depuis la dernière fois.`,
     moveUp: (t) => `Monter : ${t}`, moveDown: (t) => `Descendre : ${t}`,
     sectionLabel: (t) => `Section de : ${t}`, sectionPlaceholder: "Section",
+    changeLabel: (t) => `Tes mots pour : ${t}`,
     withdraw: "Retirer de la bibliothèque", withdrawSure: "Le retirer ? Appuie encore",
     deleteIt: "Supprimer", deleteSure: "Le supprimer pour de bon ? Appuie encore",
     deleted: (task) => `Supprimé : ${task}. Rien n'en est gardé, et les apprenants ne le voient plus.`,
@@ -446,13 +448,15 @@ class Teach {
   withdrawButton(m) {
     const button = document.createElement("button");
     button.className = "quiet";
+    const word = (key) => { button.textContent = this.t(key); button.setAttribute("aria-label", `${this.t(key)}: ${m.task}`); };
     button.textContent = this.t("withdraw");
+    button.setAttribute("aria-label", `${this.t("withdraw")}: ${m.task}`);
     let armed = false;
     button.addEventListener("click", async () => {
       if (!armed) {
         armed = true;
-        button.textContent = this.t("withdrawSure");
-        window.setTimeout(() => { armed = false; button.textContent = this.t("withdraw"); }, 4000);
+        word("withdrawSure");
+        window.setTimeout(() => { armed = false; word("withdraw"); }, 4000);
         return;
       }
       const reply = await fetch(withWho(`/api/guardian/body/${encodeURIComponent(m.body_id)}`), { method: "DELETE" });
@@ -466,14 +470,15 @@ class Teach {
   deleteButton(m) {
     const button = document.createElement("button");
     button.className = "quiet danger";
+    const word = (key) => { button.textContent = this.t(key); button.setAttribute("aria-label", `${this.t(key)}: ${m.task}`); };
     button.textContent = this.t("deleteIt");
     button.setAttribute("aria-label", `${this.t("deleteIt")}: ${m.task}`);
     let armed = false;
     button.addEventListener("click", async () => {
       if (!armed) {
         armed = true;
-        button.textContent = this.t("deleteSure");
-        window.setTimeout(() => { armed = false; button.textContent = this.t("deleteIt"); }, 4000);
+        word("deleteSure");
+        window.setTimeout(() => { armed = false; word("deleteIt"); }, 4000);
         return;
       }
       const reply = await fetch(withWho(`/api/guardian/map/${encodeURIComponent(m.map_id)}`), { method: "DELETE" });
@@ -508,10 +513,12 @@ class Teach {
     const answer = document.createElement("button");
     answer.className = "primary";
     answer.textContent = this.t("answerIt");
+    answer.setAttribute("aria-label", `${this.t("answerIt")}: ${q.question}`);
     answer.addEventListener("click", () => this.resume(m, q));
     const decline = document.createElement("button");
     decline.className = "quiet";
     decline.textContent = this.t("decline");
+    decline.setAttribute("aria-label", `${this.t("decline")}: ${q.question}`);
     decline.addEventListener("click", async () => {
       try {
         await post(`/api/guardian/questions/${encodeURIComponent(m.body_id)}/declined`, { person_id: this.person, organisation: this.organisation, ids: [q.id] });
@@ -1061,6 +1068,7 @@ class Teach {
       const input = document.createElement("textarea");
       input.rows = 2;
       input.value = p.reason || "";
+      input.setAttribute("aria-label", this.t("changeLabel", p.title || p.reason || ""));
       editBox.appendChild(input);
       const actions = document.createElement("div");
       actions.className = "proposal-actions";
@@ -1068,11 +1076,13 @@ class Teach {
       saveBtn.type = "button";
       saveBtn.className = "primary small proposal-save";
       saveBtn.textContent = this.t("saveProposal");
+      saveBtn.setAttribute("aria-label", `${this.t("saveProposal")}: ${p.title || p.reason || ""}`);
       saveBtn.addEventListener("click", () => this.saveProposal(p.proposal_id, editBox.hidden ? null : input.value.trim()));
       const changeBtn = document.createElement("button");
       changeBtn.type = "button";
       changeBtn.className = "quiet small proposal-change";
       changeBtn.textContent = this.t("changeProposal");
+      changeBtn.setAttribute("aria-label", `${this.t("changeProposal")}: ${p.title || p.reason || ""}`);
       changeBtn.addEventListener("click", async () => {
         if (editBox.hidden) {
           editBox.hidden = false;
@@ -1085,6 +1095,7 @@ class Teach {
       ignoreBtn.type = "button";
       ignoreBtn.className = "quiet small proposal-ignore";
       ignoreBtn.textContent = this.t("ignoreProposal");
+      ignoreBtn.setAttribute("aria-label", `${this.t("ignoreProposal")}: ${p.title || p.reason || ""}`);
       ignoreBtn.addEventListener("click", () => this.ignoreProposal(p.proposal_id));
       actions.append(saveBtn, changeBtn, ignoreBtn);
       li.append(editBox, actions);
@@ -1262,10 +1273,12 @@ class Teach {
       keep.type = "button";
       keep.className = "primary small";
       keep.textContent = this.t("accept");
+      keep.setAttribute("aria-label", `${this.t("accept")}: ${proposal.title}`);
       const drop = document.createElement("button");
       drop.type = "button";
       drop.className = "quiet small";
       drop.textContent = this.t("notThis");
+      drop.setAttribute("aria-label", `${this.t("notThis")}: ${proposal.title}`);
       keep.addEventListener("click", async () => {
         await post("/api/guardian/sources/accept", { map_id: this.mapId, proposal_id: proposal.proposal_id });
         li.remove();

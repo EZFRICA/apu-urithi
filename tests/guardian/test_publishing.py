@@ -171,6 +171,36 @@ def test_restricting_a_rule_restricts_its_words_wherever_else_they_were_said():
     assert units["step-2"].access == "public", "a step that does not repeat it stays open"
 
 
+def test_a_part_that_says_a_closed_rule_in_other_words_is_raised_and_its_opposite_is_not():
+    """Measured on 2026-12-06, in the real-condition test: a rule kept to members was read by a
+    visitor from a public document part saying it in other words ("never paid before the bank
+    details are confirmed by Marc")."""
+    work_map = confirmed_map()
+    work_map.guardrails.append(Guardrail(
+        guardrail_id="bank1", when="the supplier is new", then="never pay before Marc has checked the bank details",
+        quote="When the supplier is new, I never pay before Marc checked the bank details.", asked_at=3.0))
+    work_map.steps[1] = Step(step_id="s2", number=2, title="The policy", screen_moment=80.0, observed="o2",
+                             decision="d2", reason="1. Check the VAT number. 2. A new supplier is never paid "
+                                                   "before the bank details are confirmed by Marc.")
+    body = body_id_for(work_map)
+    units = {u.unit_id.split(":")[1]: u.access for u in
+             publication_from(work_map, version=1, access={f"{body}:rule-bank1": "community"}).units}
+    assert units["step-2"] == "community", "one of its sentences says the closed rule"
+    assert units["step-1"] == "public" and units["rule-stop1"] == "public"
+    vowel = Guardrail(guardrail_id="an1", when="the next word starts with a vowel sound", then="write an",
+                      quote="When the next word starts with a vowel sound, I write an.", asked_at=1.0)
+    consonant = Guardrail(guardrail_id="a1", when="the next word starts with a consonant sound", then="write a",
+                          quote="When the next word starts with a consonant sound, I write a.", asked_at=2.0)
+    aan = WorkMap(organisation="urithi", map_id="aan", task="Choosing a or an", expert="Ezekias", created_at="now",
+                  guardrails=[vowel, consonant], confirmed_at="then",
+                  steps=[Step(step_id="s1", number=1, title="Listen to the next word", screen_moment=1.0,
+                              observed="o", decision="d", reason="I say the next word aloud and listen to its sound.",
+                              guardrail_ids=("an1", "a1"))])
+    levels = {u.unit_id.split(":")[1]: u.access for u in publication_from(
+        aan, version=1, access={f"{body_id_for(aan)}:rule-an1": "community"}).units}
+    assert levels["rule-a1"] == "public", "the same words around another sound are another rule"
+
+
 def test_a_source_that_disagrees_is_kept_as_disagreeing():
     pub = publication_from(confirmed_map(), version=1)
     assert [(s.domain, s.relation, s.jurisdiction) for s in pub.sources] == [("norman.finance", "DISAGREES", "DE")]
@@ -291,6 +321,23 @@ def test_a_guardian_sees_one_map_per_body_the_latest_and_what_is_published(clien
     assert client.get("/api/guardian/knowledge", params={"person_id": "mallory"}).status_code == 403
 
 
+def test_the_guardians_home_asks_the_library_once_whatever_the_number_of_maps(client, monkeypatch):
+    """Measured: 11 maps took 10.1 s, one library read each; the page showed no map meanwhile."""
+    from guardian.api.library_routes import get_store
+    from guardian.memory.store import get_maps
+
+    for n in range(5):
+        get_maps().save(WorkMap(organisation="urithi", map_id=f"s{n}", task=f"Knowledge {n}",
+                                expert="Sabine", created_at=f"t{n}"))
+    reads = []
+    store = get_store()
+    batch = store.versions_of
+    monkeypatch.setattr(store, "version_of", lambda *a: reads.append(a) or 0)
+    monkeypatch.setattr(store, "versions_of", lambda *a: reads.append(a) or batch(*a))
+    reply = client.get("/api/guardian/knowledge", params={"person_id": "sabine"}).json()
+    assert len(reply["maps"]) >= 5 and len(reads) == 1
+
+
 def test_teaching_a_body_again_keeps_the_levels_its_parts_already_have(client):
     """Measured: the preview of a body taught again showed parts kept to the community as public."""
     body = body_id_for(confirmed_map())
@@ -317,3 +364,20 @@ def test_a_body_withdrawn_and_published_again_keeps_what_was_closed(client):
     assert client.delete(f"/api/guardian/body/{body}", params={"person_id": "sabine"}).json()["withdrawn"]
     again = client.post("/api/guardian/preview", json={"map_id": "m1", "person_id": "sabine"}).json()
     assert {u["unit_id"].split(":")[1]: u["access"] for u in again["units"]}["rule-stop1"] == "community"
+
+
+def test_a_part_raised_at_one_publish_stays_raised_never_chosen_at_the_next(client):
+    """Measured on 2026-12-06, in the real-condition test: a part raised because it repeated a closed
+    rule came back at the next publish as if the guardian had closed it, without its note."""
+    body = body_id_for(confirmed_map())
+    rule, step = f"{body}:rule-check1", f"{body}:step-2"
+    client.post("/api/guardian/publish", json={"map_id": "m1", "person_id": "sabine", "access": {rule: "community"}})
+
+    def preview(levels):
+        units = client.post("/api/guardian/preview", json={"map_id": "m1", "person_id": "sabine",
+                                                            "access": levels}).json()["units"]
+        return {u["unit_id"]: (u["access"], u["raised"]) for u in units}
+    again = preview({})
+    assert again[rule] == ("community", False), "the closed rule stays as chosen"
+    assert again[step] == ("community", True), "the part that repeats it is still said to be raised"
+    assert preview({rule: "public"})[step] == ("public", False), "opened again, the repeat opens with it"

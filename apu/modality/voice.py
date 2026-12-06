@@ -130,7 +130,7 @@ def get_client():
             )
         from google import genai  # imported here: the SDK is only needed for speech
 
-        _client = genai.Client(api_key=api_key)
+        _client = genai.Client(api_key=api_key, http_options={"api_version": config.GEMINI_API_VERSION})
     return _client
 
 
@@ -181,6 +181,8 @@ def _transcribe_gemini(audio: bytes, mime_type: str) -> str:
                 TRANSCRIPTION_PROMPT,
                 types.Part.from_bytes(data=audio, mime_type=mime_type),
             ],
+            config=types.GenerateContentConfig(
+                **config.thinking(config.GEMINI_TRANSCRIBE_MODEL)),
         )
     except VoiceUnavailable:
         raise
