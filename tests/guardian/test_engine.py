@@ -118,6 +118,21 @@ def test_no_limit_stated_invents_none(monkeypatch):
     assert absorb.find_guardrails("I copy the number from the top of the page.", 1.0) == []
 
 
+def test_a_rule_whose_action_was_never_said_is_not_the_guardians(monkeypatch):
+    """Measured in the real-condition test of 2026-12-05: "I check that the VAT number matches the
+    supplier file" came back as "when the VAT number does not match, stop and investigate the
+    discrepancy", an action nobody gave; the controller, said, stays."""
+    monkeypatch.setattr(absorb, "call_extraction_model", lambda *a, **k:
+                        '{"guardrails":[{"when":"the VAT number does not match the supplier file",'
+                        '"then":"stop and investigate the discrepancy","severity":"stop"},'
+                        '{"when":"the invoice is over 5000 euros","then":"stop and ask the controller",'
+                        '"severity":"stop"}]}')
+    said = ("I check that the VAT number matches the supplier file. Over 5000 euros, I ask the "
+            "controller first.")
+    found = absorb.find_guardrails(said, 1.0)
+    assert [r.then for r in found] == ["stop and ask the controller"]
+
+
 def test_an_unreadable_answer_loses_the_rule_and_not_the_step(monkeypatch):
     monkeypatch.setattr(absorb, "call_extraction_model", lambda *a, **k: "not json at all")
     assert absorb.find_guardrails("anything", 1.0) == [], "empty, not an exception"
@@ -1392,6 +1407,27 @@ def test_a_failure_on_the_far_side_is_tried_once_more_and_a_refusal_is_not(monke
 
 
 
+def test_a_result_linking_back_to_the_search_engine_is_no_source(monkeypatch):
+    """Measured: two results in four were the engine's own redirects, read as google.com."""
+    import json
+
+    import httpx
+
+    from guardian.engine import sources
+
+    monkeypatch.setenv(sources.BRIGHTDATA_TOKEN_ENV, "t")
+    organic = [{"link": "https://www.google.com/goto?url=CAES1", "description": "r1"},
+               {"link": "https://google.com/goto?url=CAES2", "description": "r2"},
+               {"link": "https://a.example/x", "description": "s1"},
+               {"link": "https://b.example/y", "description": "s2"}]
+    serp = {"status_code": 200, "body": json.dumps({"organic": organic})}
+    monkeypatch.setattr(httpx, "post", lambda url, **k: _Reply(serp))
+    monkeypatch.setattr(sources, "_plain_fetch", lambda url: "")
+    found = sources.BrightDataBackend().search("a or an", limit=2)
+    assert [f.url for f in found] == ["https://a.example/x", "https://b.example/y"], \
+        "the redirects left out before the limit, so the real sources still fill it"
+
+
 def test_a_cut_snippet_may_agree_but_never_contradicts(monkeypatch):
     """Measured: a snippet ending "...begins with a ..." made Merriam-Webster disagree."""
     from guardian.engine.sources import Source
@@ -1541,3 +1577,25 @@ def test_two_readings_of_one_sentence_falling_back_on_it_are_one_rule(monkeypatc
         '{"when":"the hall is booked","then":"we meet in the garden shed","severity":"check"}]}'))
     assert len(absorb.find_guardrails("When it rains, we stay inside. When the hall is booked, we meet in the garden shed.",
                                       at=1.0)) == 2, "two rules said are two rules"
+
+
+def test_the_order_of_two_rules_is_read_with_what_each_has_them_do(monkeypatch):
+    """Measured on 2026-12-06, in the real-condition test: "I ask the controller first" was read as
+    "unclear" 3 times in 3, because the reader saw each rule's condition and never its action."""
+    from guardian.engine import probe
+
+    first = Guardrail(guardrail_id="capex", when="the invoice is over 5,000 euros for equipment",
+                      then="stop and ask the controller", quote="q", asked_at=1.0)
+    second = Guardrail(guardrail_id="bank", when="the supplier is new",
+                       then="never pay before Marc has checked the bank details", quote="q", asked_at=2.0)
+    asked = probe._collision(first, second)
+    shown = []
+
+    def reader(messages, **k):
+        shown.append(messages[-1]["content"])
+        rule_a = messages[-1]["content"].splitlines()[0]
+        return '{"first": "A"}' if "controller" in rule_a else '{"first": "unclear"}'
+    monkeypatch.setattr(probe, "call_main_model", reader)
+    ruled = probe.rule_on(asked, "I ask the controller first, then I wait for Marc.", by="Ezekias")
+    assert ruled.case["first"] == "capex" and ruled.case["other"] == "bank"
+    assert "then stop and ask the controller" in shown[0] and "then never pay before Marc" in shown[0]

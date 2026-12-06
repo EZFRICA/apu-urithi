@@ -58,6 +58,7 @@ def test_a_library_out_of_reach_is_said_by_its_kind_never_by_its_address(kind, a
     library = store.Neo4jKnowledgeStore.__new__(store.Neo4jKnowledgeStore)
     library.driver, library.database, library._schema_ready = _Driver(kind(f"Couldn't connect to {ADDRESS}"), at), None, False
     for read in (lambda: library.bodies_for("urithi", ["public"]), lambda: library.version_of("urithi", "b1"),
+                 lambda: library.versions_of("urithi", ["b1"]),
                  lambda: library.withdraw("urithi", "b1"), library.ensure_schema):
         with caplog.at_level(logging.WARNING), pytest.raises(LibraryUnavailable) as raised:
             read()

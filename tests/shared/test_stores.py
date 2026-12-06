@@ -190,3 +190,17 @@ def test_the_server_makes_the_library_and_the_embedder_ready_and_a_failure_is_on
     assert readied == ["schema", "embedder"]
     monkeypatch.setattr(embeddings, "get_embedder", lambda: (_ for _ in ()).throw(RuntimeError("no model")))
     server.warm_up()     # said in the log, never raised: the server starts all the same
+
+
+def test_a_question_asked_again_is_one_entry_for_the_guardian_and_closed_for_every_asker(tmp_path):
+    """Measured on 2026-12-06, in the real-condition test: a visitor asked the same question three times,
+    and the guardian's inbox showed it three times; answering one would have left two open."""
+    box = Questions(str(tmp_path / "q.sqlite3"))
+    tickets = [box.ask_guardian("urithi", "b1", q, "fr") for q in
+               ("Qui vérifie la banque ?", "qui vérifie  la banque", "Comment coder un avoir ?")]
+    box.ask_guardian("urithi", "b2", "Qui vérifie la banque ?", "fr")
+    listed = box.open_questions("urithi", "b1")
+    assert [(q["question"], q["asked"]) for q in listed] == [("Qui vérifie la banque ?", 2), ("Comment coder un avoir ?", 1)]
+    box.close_question("urithi", listed[0]["id"], "declined")
+    assert [t["status"] for t in box.tickets(tickets)] == ["declined", "declined", "open"]
+    assert len(box.open_questions("urithi", "b2")) == 1, "another knowledge's question stays open"

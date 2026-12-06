@@ -121,6 +121,12 @@ class MemoryKnowledgeStore:
     def version_of(self, organisation: str, body_id: str) -> int:
         return self.bodies.get((check_organisation(organisation), body_id), {}).get("body", {}).get("version", 0)
 
+    def versions_of(self, organisation: str, body_ids: list[str]) -> dict[str, int]:
+        """The version of each body named, 0 for one not in the library."""
+        organisation = check_organisation(organisation)
+        return {body_id: self.bodies.get((organisation, body_id), {}).get("body", {}).get("version", 0)
+                for body_id in body_ids}
+
     def stamp_of(self, organisation: str, body_id: str) -> tuple | None:
         """What changes whenever the body does: its version and when it was published; None if absent."""
         body = self.bodies.get((check_organisation(organisation), body_id), {}).get("body")
@@ -374,6 +380,18 @@ class Neo4jKnowledgeStore:
         rows = self._read("MATCH (b:Body {organisation: $org, body_id: $id}) RETURN b.version AS v",
                           org=organisation, id=body_id)
         return rows[0]["v"] if rows else 0
+
+    def versions_of(self, organisation: str, body_ids: list[str]) -> dict[str, int]:
+        """
+        Every body named in one round trip. Measured: the guardian's home asked once per map,
+        11 maps took 10.1 s against the library in another region, and the list showed nothing.
+        """
+        organisation = check_organisation(organisation)
+        self.ensure_schema()
+        rows = self._read("MATCH (b:Body {organisation: $org}) WHERE b.body_id IN $ids "
+                          "RETURN b.body_id AS id, b.version AS v", org=organisation, ids=list(body_ids))
+        found = {row["id"]: row["v"] for row in rows}
+        return {body_id: found.get(body_id, 0) for body_id in body_ids}
 
     def stamp_of(self, organisation: str, body_id: str) -> tuple | None:
         """One round trip, where reading the body takes six: what changes whenever the body does."""
