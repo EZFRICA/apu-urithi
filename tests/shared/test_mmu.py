@@ -608,3 +608,16 @@ def test_a_scenario_block_whose_knowledge_is_unknown_is_not_read_for_a_knowledge
     mmu.save_dll("urithi", "ada", mem)
     assert "voltage" not in mmu.read_context("urithi", "ada", knowledge_id="body_fire")["text"]
     assert "voltage" in mmu.read_context("urithi", "ada")["text"], "unfiltered when no knowledge is named"
+
+
+def test_what_a_session_leaves_in_memory_is_worded_for_the_learner_never_with_an_id(tmp_path, monkeypatch):
+    """Measured on 2026-12-06, in the real-condition test: a visitor read in "What Urithi remembers about you"
+    "Asked on ezekias--code-a-supplier-invoice-real-test-2026-12-05 (…:step-1): Qui doit …"."""
+    _fake_embedder(monkeypatch)
+    mmu = LearnerMmuStore(str(tmp_path / "learner_mmu"))
+    body, unit = "ezekias--code-a-supplier-invoice", "ezekias--code-a-supplier-invoice:step-1"
+    mmu.record_session_event("urithi", "ada", body, on=unit, asked={"unit_id": unit, "question": "Who checks the bank?"},
+                             hard={"unit_id": unit, "text": "Check the VAT number."})
+    words = [b.get("content") or b.get("text") or "" for b in mmu.blocks("urithi", "ada", knowledge_id=body)]
+    assert any("Who checks the bank?" in w for w in words) and any("Check the VAT number." in w for w in words)
+    assert not any(body in w for w in words), words

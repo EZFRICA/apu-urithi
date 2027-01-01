@@ -85,7 +85,7 @@ def test_the_guardians_inbox_keeps_the_question_not_who_asked(tmp_path):
     progress.ask_guardian(ORG, BODY, "Do you pay speakers?", "en")
     [question] = progress.open_questions(ORG, BODY)
     assert question["question"] == "Do you pay speakers?"
-    assert set(question) == {"id", "question", "language", "asked_at"}, "no person id is kept"
+    assert set(question) == {"id", "question", "language", "asked_at", "asked"}, "no person id is kept, only how often"
 
 
 # ── the guard ────────────────────────────────────────────────────────────────

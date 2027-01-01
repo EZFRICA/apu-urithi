@@ -195,7 +195,10 @@ class BrightDataBackend:
                 raise
             logger.info("Bright Data answered %d, asking once more", refused.status)
             serp = self._request(self.serp_zone, target)
-        results = _organic(serp)[:limit]
+        # A result that links back to the search engine itself (a redirect whose destination
+        # is encoded) names no source: cited, its authority would be the engine's.
+        results = [item for item in _organic(serp)
+                   if not _same_site(item.get("link") or item.get("url") or "", target)][:limit]
         if not results:
             logger.warning("No organic results came back for %r", query[:60])
             return []
@@ -241,6 +244,15 @@ def _plain_fetch(url: str) -> str:
     if reply.status_code != 200 or not ("html" in kind or "text" in kind):
         return ""
     return reply.text[:2_000_000]
+
+
+def _same_site(url: str, other: str) -> bool:
+    """Whether two links are on one site, "www." aside."""
+    from urllib.parse import urlparse
+
+    def host(link: str) -> str:
+        return (urlparse(link).hostname or "").removeprefix("www.")
+    return bool(host(url)) and host(url) == host(other)
 
 
 def _organic(serp: str) -> list[dict]:

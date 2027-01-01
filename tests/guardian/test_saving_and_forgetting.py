@@ -683,3 +683,29 @@ def test_a_proposal_judged_while_its_note_was_saved_as_a_case_is_not_replayed(tm
     store.save("urithi", "m", judging)
     now = store.load("urithi", "m")
     assert now.find("proposal-n1") is None and now.find("saved-case-r1") is not None
+
+
+def test_a_case_answer_changed_is_read_again_and_keeps_the_case_it_answers(guardian, monkeypatch):
+    """Measured on 2026-12-06, in the real-condition test: a debrief answer changed from "Yes, exactly
+    5,000 counts as over" to "No, I was wrong" kept the yes it was first read as, and its title became
+    "No, I was wrong", losing the case it answers."""
+    from guardian.engine import probe
+
+    client, work_map = guardian
+    question = "Here is one for exactly 5,000. Is exactly 5,000 over, or not?"
+    wrong = "Yes, exactly 5,000 counts as over."
+    _propose(work_map, {"proposal_id": "n-edge", "kind": "case", "origin": "debrief", "action": "ask the controller",
+                        "title": question, "reason": wrong,
+                        "ruling": {"ruling_id": "r-edge", "guardrail_id": "stop1", "kind": "boundary",
+                                   "case": {"amount": 5000}, "question": question, "said": wrong, "applies": True}})
+    read = []
+    monkeypatch.setattr(probe, "_applies_from", lambda said, p: read.append((said, p.action)) or said.startswith("Yes"))
+    right = "No, I was wrong. Exactly 5,000 is not over."
+    changed = client.post("/api/guardian/proposal/change", json={"map_id": work_map.map_id, "proposal_id": "n-edge",
+                                                                  "reason": right}).json()["proposal"]
+    assert changed["title"] == question, "the case it answers stays its title"
+    assert changed["ruling"]["applies"] is False and changed["ruling"]["said"] == right
+    assert read == [(right, "ask the controller")], "read again from the new words, about the rule's action"
+    client.post("/api/guardian/save", json={"map_id": work_map.map_id, "proposal_id": "n-edge"})
+    kept = [r for r in get_maps().load(work_map.map_id).rulings if r.ruling_id == "r-edge"]
+    assert [(r.said, r.applies) for r in kept] == [(right, False)]

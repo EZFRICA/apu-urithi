@@ -121,6 +121,12 @@ class MemoryKnowledgeStore:
     def version_of(self, organisation: str, body_id: str) -> int:
         return self.bodies.get((check_organisation(organisation), body_id), {}).get("body", {}).get("version", 0)
 
+    def versions_of(self, organisation: str, body_ids: list[str]) -> dict[str, int]:
+        """The version of each body named, 0 for one not in the library."""
+        organisation = check_organisation(organisation)
+        return {body_id: self.bodies.get((organisation, body_id), {}).get("body", {}).get("version", 0)
+                for body_id in body_ids}
+
     def stamp_of(self, organisation: str, body_id: str) -> tuple | None:
         """What changes whenever the body does: its version and when it was published; None if absent."""
         body = self.bodies.get((check_organisation(organisation), body_id), {}).get("body")
@@ -140,6 +146,20 @@ def _ranked_by_words(query: str, lang: str, texts: list[dict]) -> list[str]:
     return [t["id"] for t, s in sorted(zip(same, scores), key=lambda ts: -ts[1]) if s > 0]
 
 
+def _trusted(uri: str) -> tuple[str, dict]:
+    """The address and the trust it is reached with. An encrypted scheme ("+s") is checked against
+    certifi's authorities, not the interpreter's own list. Measured on 2026-12-05: a new Aura
+    instance's certificate, issued by SSL.com, was refused by the interpreter's list
+    (SSLCertVerificationError, so ServiceUnavailable), and accepted against certifi's in 2.1 s."""
+    scheme, sep, rest = uri.partition("://")
+    if not sep or not scheme.endswith("+s"):
+        return uri, {}
+    import certifi
+    from neo4j import TrustCustomCAs
+
+    return f"{scheme[:-2]}://{rest}", {"encrypted": True, "trusted_certificates": TrustCustomCAs(certifi.where())}
+
+
 class Neo4jKnowledgeStore:
     """[B] in Neo4j: a graph, with a vector index that filters as it searches."""
 
@@ -154,8 +174,9 @@ class Neo4jKnowledgeStore:
         # Aura closes a connection that has been idle a while; measured, the next query on it
         # failed with "connection reset by peer". A connection idle longer than this is checked
         # before use, and every query below runs in a managed transaction, which is retried.
-        self.driver = GraphDatabase.driver(uri, auth=(user, password), liveness_check_timeout=30,
-                                           max_connection_lifetime=1800)
+        address, trust = _trusted(uri)
+        self.driver = GraphDatabase.driver(address, auth=(user, password), liveness_check_timeout=30,
+                                           max_connection_lifetime=1800, **trust)
         self.database = database or None
         self._schema_ready = False
 
@@ -359,6 +380,18 @@ class Neo4jKnowledgeStore:
         rows = self._read("MATCH (b:Body {organisation: $org, body_id: $id}) RETURN b.version AS v",
                           org=organisation, id=body_id)
         return rows[0]["v"] if rows else 0
+
+    def versions_of(self, organisation: str, body_ids: list[str]) -> dict[str, int]:
+        """
+        Every body named in one round trip. Measured: the guardian's home asked once per map,
+        11 maps took 10.1 s against the library in another region, and the list showed nothing.
+        """
+        organisation = check_organisation(organisation)
+        self.ensure_schema()
+        rows = self._read("MATCH (b:Body {organisation: $org}) WHERE b.body_id IN $ids "
+                          "RETURN b.body_id AS id, b.version AS v", org=organisation, ids=list(body_ids))
+        found = {row["id"]: row["v"] for row in rows}
+        return {body_id: found.get(body_id, 0) for body_id in body_ids}
 
     def stamp_of(self, organisation: str, body_id: str) -> tuple | None:
         """One round trip, where reading the body takes six: what changes whenever the body does."""

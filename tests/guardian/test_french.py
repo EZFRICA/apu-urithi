@@ -180,3 +180,19 @@ def test_the_name_read_back_keeps_its_capitals_after_the_first_letter():
     work_map.language = "en"
     work_map.task = "Choosing a or an in English"
     assert probe.teach_back(work_map).startswith("Here is how I understand choosing a or an in English.")
+
+
+def test_a_french_rule_is_always_said_to_tu():
+    """Measured on 2026-12-05, in the real-condition test: "garde ça" answered "Règle enregistrée :
+    quand la facture dépasse cinq mille euros, demandes au contrôleur", the verb conjugated for "tu"
+    with "tu" left out. A rule's "then" is written to follow "tu", so every French sentence says it."""
+    import pathlib
+    import re as _re
+
+    root = pathlib.Path(__file__).resolve().parents[2]
+    missing = []
+    for path in [*root.glob("guardian/**/*.py"), *root.glob("learner/**/*.py"), *root.glob("guardian/ui/**/*.js")]:
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if _re.search(r"uand (\{|\$\{)[^}]*when[^}]*\}, (\{|\$\{)", line):
+                missing.append(f"{path.relative_to(root)}:{n}")
+    assert not missing, missing

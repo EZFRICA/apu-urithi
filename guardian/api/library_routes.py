@@ -71,8 +71,9 @@ def knowledge(person_id: str, organisation: str | None = None) -> dict:
                            "language": work_map.language}
     reply = {"simulated": access.SIMULATED}
     try:
+        versions = store.versions_of(who.organisation, [entry["body_id"] for entry in latest.values()])
         for entry in latest.values():
-            entry["published"] = store.version_of(who.organisation, entry["body_id"])
+            entry["published"] = versions[entry["body_id"]]
     except LibraryUnavailable as error:
         # The maps are the guardian's, kept here: teaching goes on, and only publishing waits.
         for entry in latest.values():
@@ -89,9 +90,13 @@ def _asked_levels(work_map, asked: dict[str, str]) -> dict[str, str]:
     the guardian had kept to the community, and one click on Publish would have opened them.
     A level is changed by the guardian, never by teaching the body again.
     """
+    # The library's levels, then what this map's guardian chose at its last publish over them, never
+    # a level raised from it. Measured on 2026-12-06: a part raised because it repeated a closed rule
+    # came back as chosen, without its note, and would have stayed closed once the rule was opened.
+    # A part this map never chose keeps the library's level: another map may have published it.
     published = get_store().body_units(work_map.organisation, body_id_for(work_map), EVERY_LEVEL)
-    # From the library; or, once withdrawn, from what the map remembers of its last publish.
-    known = ({u["unit_id"]: u["access"] for u in published["units"]} if published else dict(work_map.access))
+    known = {**({u["unit_id"]: u["access"] for u in published["units"]} if published else {}),
+             **work_map.access}
     if not known:
         return dict(asked)
     # Only parts still in the map: a part taught away since is not a typo to refuse.
@@ -140,14 +145,15 @@ def publish(body: PublishBody) -> dict:
         raise HTTPException(status_code=404, detail="No such map.")
     _guardian_of(work_map, body.person_id)
     store = get_store()
+    chosen = _asked_levels(work_map, body.access)
     try:
         publication = publication_from(work_map, version=store.version_of(work_map.organisation, body_id_for(work_map)) + 1,
-                                       access=_asked_levels(work_map, body.access),
-                                       default_access=body.default_access)
+                                       access=chosen, default_access=body.default_access)
     except KnowledgeError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     summary = store.publish(publication)
-    work_map.access = {u.unit_id: u.access for u in publication.units}
+    # The levels chosen, each part's own; a raised one is raised again from them at each publish.
+    work_map.access = {u.unit_id: chosen.get(u.unit_id, body.default_access) for u in publication.units}
     get_maps().save(work_map)
     logger.info("Published %s v%d: %d units", summary["body_id"], summary["version"], summary["units"])
     return {**summary, "simulated": access.SIMULATED}

@@ -201,6 +201,8 @@ def test_the_same_knowledge_in_two_organisations_is_two_and_nothing_crosses(libr
     lib.publish(theirs)
     try:
         assert lib.version_of(mine, body) == 1 and lib.version_of(other, body) == 7
+        assert lib.versions_of(mine, [body, "absent"]) == {body: 1, "absent": 0}
+        assert lib.versions_of(other, [body]) == {body: 7}, "each organisation its own version"
         assert [b["version"] for b in lib.bodies_for(mine, levels_up_to("restricted"))] == [1]
         found = lib.search(mine, QUESTION, levels_up_to("restricted"), k=10)
         assert found and all(r["unit"]["body_id"] == body for r in found)
@@ -222,7 +224,7 @@ def test_the_library_is_never_read_or_written_without_an_organisation(library):
     with pytest.raises(KnowledgeError, match="organisation"):
         lib.publish(publication)
     for read in (lambda: lib.search("", QUESTION, levels_up_to("public")), lambda: lib.bodies_for(None, ("public",)),
-                 lambda: lib.body_units("", "b", ("public",)), lambda: lib.version_of("", "b"),
+                 lambda: lib.body_units("", "b", ("public",)), lambda: lib.version_of("", "b"), lambda: lib.versions_of("", ["b"]),
                  lambda: lib.withdraw(None, "b")):
         with pytest.raises(KnowledgeError, match="organisation"):
             read()

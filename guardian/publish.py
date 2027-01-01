@@ -181,17 +181,52 @@ def _raise_units_that_repeat_restricted_words(publication: Publication) -> None:
     word, in the quote of the step whose reason the guardian had given in the same sentence.
     So a unit whose quote holds another unit's quote is at least as restricted as that unit.
     """
+    # A word said in half the parts or more is the knowledge's own vocabulary, not one part's.
+    counts: dict[str, int] = {}
+    for unit in publication.units:
+        for word in _named(f"{unit.text} {unit.quote}"):
+            counts[word] = counts.get(word, 0) + 1
+    common = {word for word, n in counts.items() if 2 * n > len(publication.units)}
     changed = True
     while changed:                         # until nothing moves: restrictions can chain
         changed = False
         for i, unit in enumerate(publication.units):
             stricter = [other.access for other in publication.units
-                        if other is not unit and other.quote.strip()
-                        and _norm(other.quote) in _norm(unit.quote)
+                        if other is not unit
+                        and ((other.quote.strip() and _norm(other.quote) in _norm(unit.quote))
+                             or _said_again(other, unit, common))
                         and ACCESS_LEVELS.index(other.access) > ACCESS_LEVELS.index(unit.access)]
             if stricter:
                 publication.units[i] = replace(unit, access=_most_restricted(stricter))
                 changed = True
+
+
+# Words that carry no meaning of their own, in the languages a part is taught in.
+_PLAIN = {"the", "and", "for", "are", "was", "has", "have", "had", "his", "her", "its", "you", "your", "our",
+          "their", "they", "this", "that", "then", "than", "when", "with", "from", "into", "before", "after",
+          "les", "des", "une", "est", "sont", "pour", "avec", "dans", "par", "sur", "que", "qui", "quand",
+          "avant", "après", "puis", "leur", "leurs", "vous", "nous"}
+
+
+def _named(text: str) -> set[str]:
+    """The words of a sentence that say something, cut to their stem ("paid", "pay"; "checked", "check")."""
+    return {w[:4] for w in re.findall(r"[^\W\d_]{3,}", text.lower()) if w not in _PLAIN}
+
+
+def _said_again(closed, unit, common: set[str] = frozenset()) -> bool:
+    """
+    Whether one sentence of a part says a closed part again, in other words. Measured on
+    2026-12-06: a rule kept to members, "when the supplier is new, never pay before Marc has
+    checked the bank details", was read by a visitor from a public document part that said "a
+    new supplier is never paid before the bank details are confirmed by Marc". Only the closed
+    part's own words count, never the knowledge's common ones: with them, closing "when the next
+    word starts with a vowel sound, write an" raised its opposite, "... a consonant sound, write a".
+    """
+    own = _named(closed.text) - common
+    if len(own) < 3:
+        return False
+    sentences = re.split(r"(?<=[.!?;])\s+|\s+(?=\d+\.\s)", f"{unit.text} {unit.quote}")
+    return any(3 * len(own & _named(sentence)) >= 2 * len(own) for sentence in sentences)
 
 
 def _norm(text: str) -> str:

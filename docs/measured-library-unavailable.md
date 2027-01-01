@@ -43,3 +43,12 @@ name that does not resolve. The figures are the same for both.
 `tests/shared/test_library_unavailable.py` (the three kinds of failure, at the session and at the
 query; every learner route; the guardian's maps and a publication that waits), the stage's and
 its client's node suites, `tests/shared/test_pages.py`, and 13 mutants in `scripts/mutate.py`.
+
+## A certificate the interpreter did not know
+
+On 2026-12-05 a new Aura instance answered `ServiceUnavailable` while its console said it was
+running. Its name resolved and its port opened, but the TLS check failed: the certificate, issued
+by SSL.com, was not in the interpreter's own list of authorities. Checked against certifi's list,
+the same connection opened in 2.1 s. An encrypted address (`neo4j+s`) is now always checked
+against certifi (`library/store.py`, `_trusted`), held by a test and its mutant. The live contract
+then passed, 10 in 10, once a missing tokenizer file of the local embedding cache was restored.

@@ -38,7 +38,10 @@ class LearnerMmuStore(PersonMmuStore):
         with self.lock(organisation, person_id):
             self.switch_knowledge(organisation, person_id, body_id)
             if on:
-                text = f"Currently viewing part {on} of knowledge {body_id}."
+                # Read by the learner (GET /memory): their words, never an id. Measured on 2026-12-06: a visitor
+                # read "Asked on ezekias--code-a-supplier-invoice-…-2026-12-05 (…:step-1)". The block is tagged
+                # with the knowledge already.
+                text = "Reading a part of this knowledge."
                 try:
                     self.update_block(organisation, person_id, "current_session", text, knowledge_id=body_id,
                                       source={"by": "session", "said": text})
@@ -48,7 +51,7 @@ class LearnerMmuStore(PersonMmuStore):
                     mmu_dll.tag_node(dll["nodes"]["current_session"], dll, knowledge_id=body_id, source={"by": "session", "said": text})
                     self.save_dll(organisation, person_id, dll)
             if hard:
-                text = f"Found hard on {body_id}: {hard.get('unit_id', '')} ({hard.get('text', '')[:160]})."
+                text = f"Found this hard: {hard.get('text', '')[:160]}."
                 try:
                     self.update_block(organisation, person_id, "learning_preferences", text, knowledge_id=body_id,
                                       source={"by": "session", "said": text})
@@ -60,7 +63,7 @@ class LearnerMmuStore(PersonMmuStore):
             if asked:
                 q_text = str(asked.get("question") or "").strip()
                 if q_text:
-                    text = f"Asked on {body_id} ({asked.get('unit_id') or 'general'}): {q_text[:200]}"
+                    text = f"Asked: {q_text[:200]}"
                     try:
                         self.update_block(organisation, person_id, "active_knowledge", text, knowledge_id=body_id,
                                           source={"by": "session", "said": text})

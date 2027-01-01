@@ -130,7 +130,7 @@ def get_client():
             )
         from google import genai  # imported here: the SDK is only needed for speech
 
-        _client = genai.Client(api_key=api_key)
+        _client = genai.Client(api_key=api_key, http_options={"api_version": config.GEMINI_API_VERSION})
     return _client
 
 

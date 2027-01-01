@@ -119,6 +119,10 @@ ELEVENLABS_URL = "https://api.elevenlabs.io/v1"
 ELEVENLABS_VOICE_ID = os.environ.get("ELEVENLABS_VOICE_ID", "EXAVITQu4vr4xnSDxMaL")
 
 GEMINI_API_KEY_ENV = "GEMINI_API_KEY"
+# Which version of the Gemini API every client calls. Measured on 2026-12-05: google-genai 3 calls
+# "v1" by default, which refused the Gemini voice ("Unknown name speechConfig", 400) where "v1beta"
+# read 4.0 s of audio in 2.7 s. Set here, so an SDK's default never moves it.
+GEMINI_API_VERSION = os.environ.get("URITHI_GEMINI_API_VERSION", "v1beta")
 GEMINI_TRANSCRIBE_MODEL = os.environ.get("GEMINI_TRANSCRIBE_MODEL", "gemini-4-hydrogen")
 GEMINI_TTS_MODEL = os.environ.get("GEMINI_TTS_MODEL", "gemini-3.8-flash-lite-tts")
 GEMINI_TTS_VOICE = os.environ.get("GEMINI_TTS_VOICE", "Kore")

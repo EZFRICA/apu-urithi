@@ -260,7 +260,7 @@ def test_a_knowledge_can_be_deleted_from_the_guardians_page_with_a_second_press(
     assert "li.appendChild(this.deleteButton(m));" in TEACH_JS
     handler = TEACH_JS[TEACH_JS.index("  deleteButton(m) {"):][:1200]
     assert "if (!armed) {" in handler and '{ method: "DELETE" }' in handler
-    assert 'button.textContent = this.t("deleteIt"); }, 4000);\n        return;' in handler, \
+    assert 'word("deleteIt"); }, 4000);\n        return;' in handler, \
         "the first press only asks; nothing is deleted until the second"
     assert "Le supprimer pour de bon ? Appuie encore" in TEACH_JS
 
@@ -482,3 +482,66 @@ def test_the_stage_learns_the_way_learn_does_for_any_learner():
     assert "this._asLearner(event.target.value);" in change and "await this.stage.load(" in change
     assert 'const API = "/api/learner";' in bridge and "/api/guardian" not in bridge, "the learner's side only"
     assert "practice.js" not in stage + bridge, "no case hard-coded for every knowledge"
+
+
+def test_an_example_in_a_field_is_shown_never_typed_into():
+    """Measured on 2026-12-05, in the real-condition test: the field naming a new knowledge held
+    its example as a value, so the guardian's own words were appended to it ("Building and leading
+    a tech communityCode a supplier invoice") and the knowledge started under that name."""
+    root = pathlib.Path(__file__).resolve().parents[2]
+    filled = []
+    for page in ("guardian/ui", "learner/ui", "apu/ui"):
+        for html in (root / page).rglob("*.html"):
+            for tag in re.findall(r"<(?:input)\b[^>]*>", html.read_text(encoding="utf-8")):
+                kind = re.search(r'type="([^"]+)"', tag)
+                if (kind.group(1) if kind else "text") in ("text", "search", "email", "url") and re.search(r'\bvalue="[^"]+"', tag):
+                    filled.append(f"{html.relative_to(root)}: {tag}")
+    assert not filled, filled
+
+
+def test_every_field_a_script_makes_is_named_for_a_screen_reader():
+    """Measured on 2026-12-05, in the real-condition test: the box to change a proposal was a bare
+    <textarea>, read out as "edit text" with nothing to say which proposal it changes."""
+    for name, script in (("teach.js", TEACH_JS), ("learn.js", LEARN_JS)):
+        for made in re.finditer(r'const (\w+) = document\.createElement\("(?:input|textarea|select)"\);', script):
+            rest = _within_its_method(script, made.end())
+            assert re.search(rf'{made.group(1)}\.setAttribute\("aria-label"', rest), f"{name}: {made.group(1)} has no name"
+
+
+def test_a_generic_button_a_script_makes_says_what_it_acts_on():
+    """Measured on 2026-12-06, in the real-condition test: three answers waiting each had "Save",
+    "Change" and "Ignore", read out nine times with nothing to say which answer each one keeps."""
+    for name, script in (("teach.js", TEACH_JS), ("learn.js", LEARN_JS)):
+        for made in re.finditer(r'const (\w+) = document\.createElement\("button"\);', script):
+            rest = _within_its_method(script, made.end())
+            label = re.search(rf'{made.group(1)}\.textContent = ([^;]+);', rest)
+            if not label or "this.t(" not in label.group(1) or "${" in label.group(1):
+                continue
+            if any("," in args for args in re.findall(r'this\.t\(([^()]*)\)', label.group(1))):
+                continue    # worded with its item already
+            assert re.search(rf'{made.group(1)}\.setAttribute\("aria-label"', rest), \
+                f"{name}: {made.group(1)} says only {label.group(1)}"
+
+
+def _within_its_method(script: str, at: int) -> str:
+    """The rest of the method an element is made in: a name set in the next method is not its name."""
+    end = script.find("\n  }\n", at)
+    return script[at:end if end != -1 else len(script)]
+
+
+def test_a_button_pressed_twice_says_its_second_question_to_a_screen_reader_too():
+    """Measured on 2026-12-06: "Delete it? Press again" was shown, while a screen reader still heard
+    "Delete: <the knowledge>", the name set before the first press."""
+    for armed in ("withdrawSure", "deleteSure"):
+        assert f'word("{armed}")' in TEACH_JS, armed
+    assert TEACH_JS.count('button.setAttribute("aria-label", `${this.t(key)}: ${m.task}`)') == 2
+
+
+def test_a_name_set_in_the_next_method_is_not_this_elements_name():
+    """Measured on 2026-12-06: the withdraw button had no name of its own, and the check passed on the
+    delete button's name, set in the next method within its 1500 characters."""
+    script = ('  withdrawButton(m) {\n    const button = document.createElement("button");\n'
+              '    button.textContent = this.t("withdraw");\n    return button;\n  }\n\n'
+              '  deleteButton(m) {\n    button.setAttribute("aria-label", "x");\n  }\n')
+    at = script.index(");") + 2
+    assert 'setAttribute("aria-label"' not in _within_its_method(script, at)

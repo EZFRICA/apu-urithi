@@ -681,6 +681,7 @@ class Learn {
         const button = document.createElement("button");
         button.className = entry.status === "answered" ? "primary" : "quiet";
         button.textContent = entry.status === "answered" ? this.t("askAgain") : this.t("dismiss");
+        button.setAttribute("aria-label", `${button.textContent}: ${entry.question}`);
         button.addEventListener("click", () => {
           this.forget(entry.ticket);
           if (entry.status === "answered") {
@@ -1216,6 +1217,7 @@ class Learn {
       go.type = "button";
       go.className = "primary";
       go.textContent = this.t("goFirst");
+      go.setAttribute("aria-label", `${this.t("goFirst")}: ${reply.rests_on_unlearned[0].text}`);
       go.addEventListener("click", () => this.openUnit(index.get(reply.rests_on_unlearned[0].unit_id)));
       note.append(text, go);
       box.appendChild(note);
@@ -1227,6 +1229,7 @@ class Learn {
       b.type = "button";
       b.className = "quiet small";
       b.textContent = this.t(label);
+      b.setAttribute("aria-label", `${this.t(label)}: ${question}`);
       b.addEventListener("click", act);
       row.appendChild(b);
     };
@@ -1326,6 +1329,7 @@ class Learn {
       forget.type = "button";
       forget.className = "quiet small";
       forget.textContent = this.t("forget");
+      forget.setAttribute("aria-label", `${this.t("forget")}: ${entry.text.slice(0, 80)}`);
       forget.addEventListener("click", async () => {
         await fetch(`/api/learner/notebook/${encodeURIComponent(entry.entry_id)}?${this.q({})}`, { method: "DELETE" });
         this.loadNotebook();

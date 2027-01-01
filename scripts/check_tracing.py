@@ -32,7 +32,12 @@ class _Refusals(logging.Handler):
         self.kinds: list[str] = []
 
     def emit(self, record):
+        # Only a failed export counts. Measured on 2026-12-05: OpenTelemetry 1.46 warns that the
+        # endpoint's path "will be ignored", and that warning, read as a refusal, made a trace
+        # Arize had received look refused.
         text = record.getMessage()
+        if not any(said in text for said in ("Failed to export", "Transient error", "exporting")):
+            return
         for kind in ("UNAUTHENTICATED", "PERMISSION_DENIED", "UNAVAILABLE", "DEADLINE_EXCEEDED", "INVALID_ARGUMENT"):
             if kind in text:
                 self.kinds.append(kind)
