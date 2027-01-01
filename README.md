@@ -41,7 +41,7 @@ For what each side does and how knowledge is kept see [docs/readme-sides.md](doc
 | Variable | |
 |---|---|
 | `GEMINI_API_KEY` | judgment, wording, the guard, vision, illustrations (`gemini-3.1-flash-image`) |
-| `ELEVENLABS_API_KEY` | speech: `eleven_v4_turbo` out, `scribe_v2` in |
+| `ELEVENLABS_API_KEY` | speech: `eleven_v4_turbo` out, `scribe_v3` in (`scribe_v3_live` as it is said) |
 | `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD` | the library; without them it runs in memory |
 | `BRIGHTDATA_API_TOKEN` | public sources (Tavily is the fallback) |
 | `LEARNER_SIGNING_KEY` | the key packages are signed with (PEM); made once under `learner/data/` if unset |

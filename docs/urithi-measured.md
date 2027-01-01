@@ -91,3 +91,4 @@ Further measurements by feature:
 - [measured-search.md](measured-search.md): search by words and meaning, a memory per knowledge, readable memory, saved notes kept saved.
 - [measured-library-unavailable.md](measured-library-unavailable.md): a library out of reach said as such, kept packages and the guardian's maps going on.
 - [measured-meter-holds.md](measured-meter-holds.md): calls in flight held against a limit, a meter out of reach said as such, tests off the live library.
+- [measured-gemini-4-and-scribe-v3.md](measured-gemini-4-and-scribe-v3.md): Gemini 4 and Scribe v3 role by role, the fastest model kept where a person waits, a floor under every output cap.

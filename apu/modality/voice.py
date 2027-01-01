@@ -181,6 +181,8 @@ def _transcribe_gemini(audio: bytes, mime_type: str) -> str:
                 TRANSCRIPTION_PROMPT,
                 types.Part.from_bytes(data=audio, mime_type=mime_type),
             ],
+            config=types.GenerateContentConfig(
+                **config.thinking(config.GEMINI_TRANSCRIBE_MODEL)),
         )
     except VoiceUnavailable:
         raise

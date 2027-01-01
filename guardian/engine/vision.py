@@ -171,7 +171,8 @@ def detect_other_faces(raw: bytes, session_id: str = "") -> list[list[float]]:
             model=vision_model,
             contents=[types.Part.from_bytes(data=raw, mime_type="image/jpeg"), FACES_PROMPT],
             config=types.GenerateContentConfig(
-                temperature=0.0, response_mime_type="application/json"
+                temperature=0.0, response_mime_type="application/json",
+                **config.thinking(vision_model),
             ),
         )
         used = usage_of(response, "vision", "gemini", vision_model)
@@ -222,7 +223,8 @@ def what_changed(
             ],
             config=types.GenerateContentConfig(
                 system_instruction=CAMERA_SYSTEM if is_camera else SYSTEM, temperature=0.0,
-                response_mime_type="application/json"),
+                response_mime_type="application/json",
+                **config.thinking(config.CLASS_VISION_MODEL)),
         )
         used = usage_of(response, "vision", "gemini", config.CLASS_VISION_MODEL)
         meter().record(budget, cost("vision", used.prompt_tokens, used.output_tokens))
@@ -308,7 +310,8 @@ def compare_frames(before: bytes | None, now: bytes, *, focus: str = "") -> str:
                 types.Part.from_bytes(data=now, mime_type="image/jpeg"),
                 prompt,
             ],
-            config=types.GenerateContentConfig(temperature=0.0, max_output_tokens=600),
+            config=types.GenerateContentConfig(temperature=0.0, max_output_tokens=600,
+                                               **config.thinking(vision_model)),
         )
         used = usage_of(response, "vision", "gemini", vision_model)
         meter().record(budget, cost("vision", used.prompt_tokens, used.output_tokens))
